@@ -9,7 +9,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +49,12 @@ import dev.johann.injector.data.TransportKind
 import dev.johann.injector.ui.Economy
 import dev.johann.injector.ui.Readouts
 
-data class BondedDevice(val name: String, val address: String)
+data class BondedDevice(
+    val name: String,
+    val address: String,
+    /** Connected right now for audio or calls (a car stereo shows up like this). */
+    val connected: Boolean = false,
+)
 
 /** Background auto-start controls; the callbacks need an Activity, so MainActivity supplies them. */
 data class AutoStartUi(
@@ -62,6 +74,8 @@ fun ConnectionScreen(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the car picker straight away (screenshot tests). */
+    carPickerOpen: Boolean = false,
     /** Asks for location permission; the callback says whether it was granted. */
     onRequestLocationPermission: (onResult: (Boolean) -> Unit) -> Unit = { it(true) },
     onExport: () -> Unit = {},
@@ -94,7 +108,7 @@ fun ConnectionScreen(
         }
 
         HorizontalDivider()
-        AutoStartSection(settings, bondedDevices, autoStart, onRequestBluetoothPermission)
+        AutoStartSection(settings, bondedDevices, autoStart, onRequestBluetoothPermission, carPickerOpen)
 
         HorizontalDivider()
         FuelSection(settings, onSettingsChange)
@@ -163,19 +177,35 @@ private fun BluetoothSection(
             style = MaterialTheme.typography.bodyMedium)
         return
     }
+    val selected = devices.firstOrNull { it.address == settings.bluetoothAddress }
+    // Folded to the chosen adapter by default: phones collect a long list of paired devices.
+    var expanded by remember { mutableStateOf(selected == null) }
     Card {
-        devices.forEach { device ->
+        if (!expanded && selected != null) {
             ListItem(
-                headlineContent = { Text(device.name) },
-                supportingContent = { Text(device.address, fontFamily = FontFamily.Monospace) },
-                leadingContent = {
-                    RadioButton(selected = device.address == settings.bluetoothAddress, onClick = null)
-                },
-                modifier = Modifier.clickable {
-                    onSettingsChange { it.copy(bluetoothAddress = device.address, bluetoothName = device.name, savedProtocol = null) }
-                },
+                headlineContent = { Text(selected.name) },
+                supportingContent = { Text(selected.address, fontFamily = FontFamily.Monospace) },
+                leadingContent = { RadioButton(selected = true, onClick = null) },
+                trailingContent = { TextButton(onClick = { expanded = true }) { Text("Change") } },
             )
+        } else {
+            devices.forEach { device ->
+                ListItem(
+                    headlineContent = { Text(device.name) },
+                    supportingContent = { Text(device.address, fontFamily = FontFamily.Monospace) },
+                    leadingContent = {
+                        RadioButton(selected = device.address == settings.bluetoothAddress, onClick = null)
+                    },
+                    modifier = Modifier.clickable {
+                        onSettingsChange { it.copy(bluetoothAddress = device.address, bluetoothName = device.name, savedProtocol = null) }
+                        expanded = false
+                    },
+                )
+            }
         }
+    }
+    if (expanded && selected != null) {
+        TextButton(onClick = { expanded = false }) { Text("Show less") }
     }
 }
 
@@ -207,8 +237,9 @@ private fun AutoStartSection(
     devices: List<BondedDevice>?,
     ui: AutoStartUi,
     onRequestBluetoothPermission: () -> Unit,
+    pickerOpen: Boolean,
 ) {
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(pickerOpen) }
     Text("Start automatically", style = MaterialTheme.typography.titleSmall)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -240,15 +271,25 @@ private fun AutoStartSection(
             onDismissRequest = { picking = false },
             title = { Text("Which is the car?") },
             text = {
-                Column {
-                    Text("Pick the car's Bluetooth (the stereo), not the OBD adapter.", style = MaterialTheme.typography.bodySmall)
-                    devices.filter { it.address != settings.bluetoothAddress }.forEach { device ->
-                        ListItem(
-                            headlineContent = { Text(device.name) },
-                            supportingContent = { Text(device.address, fontFamily = FontFamily.Monospace) },
-                            modifier = Modifier.clickable { picking = false; ui.onPickCar(device) },
-                        )
-                    }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Pick the car's Bluetooth (the stereo), not the OBD adapter. Sitting in the car with the radio on? It's the one marked connected.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    devices.filter { it.address != settings.bluetoothAddress }
+                        .sortedByDescending { it.connected }
+                        .forEach { device ->
+                            ListItem(
+                                headlineContent = { Text(device.name) },
+                                supportingContent = { Text(device.address, fontFamily = FontFamily.Monospace) },
+                                trailingContent = if (device.connected) {
+                                    { ConnectedBadge() }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.clickable { picking = false; ui.onPickCar(device) },
+                            )
+                        }
                 }
             },
             confirmButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
@@ -274,6 +315,17 @@ private fun VcdsSection(settings: AppSettings, onImport: () -> Unit, onHowTo: ()
         Row {
             TextButton(onClick = onHowTo) { Text("How to log in VCDS") }
             TextButton(onClick = onImport) { Text("Import log") }
+        }
+    }
+}
+
+@Composable
+private fun ConnectedBadge() {
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.BluetoothConnected, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Connected", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

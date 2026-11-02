@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johann.injector.background.CarAssociation
+import dev.johann.injector.connection.ConnectedBluetooth
 import dev.johann.injector.background.DriveService
 import dev.johann.injector.background.RootAllowlist
 import dev.johann.injector.data.AppSettings
@@ -110,6 +112,15 @@ private fun InjectorRoot(container: AppContainer) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasBtPermission = it }
+    var connectedAddresses by remember { mutableStateOf(emptySet<String>()) }
+    // Only while the Settings tab is open: that's the one place that shows connection markers.
+    if (hasBtPermission && tab == 3) {
+        DisposableEffect(Unit) {
+            val watcher = ConnectedBluetooth(context) { connectedAddresses = it }
+            watcher.start()
+            onDispose { watcher.stop() }
+        }
+    }
     var onLocationResult by remember { mutableStateOf<(Boolean) -> Unit>({}) }
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         onLocationResult(result[Manifest.permission.ACCESS_FINE_LOCATION] == true)
@@ -259,7 +270,7 @@ private fun InjectorRoot(container: AppContainer) {
             2 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
             else -> ConnectionScreen(
                 settings = settings,
-                bondedDevices = if (hasBtPermission) bondedDevices(context) else null,
+                bondedDevices = if (hasBtPermission) bondedDevices(context, connectedAddresses) else null,
                 state = state,
                 stats = stats,
                 onSettingsChange = { change -> scope.launch { container.settings.update(change) } },
@@ -280,9 +291,9 @@ private fun InjectorRoot(container: AppContainer) {
 }
 
 @SuppressLint("MissingPermission") // only called once BLUETOOTH_CONNECT is granted
-private fun bondedDevices(context: android.content.Context): List<BondedDevice> {
+private fun bondedDevices(context: android.content.Context, connected: Set<String>): List<BondedDevice> {
     val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
     return adapter.bondedDevices.orEmpty()
-        .map { BondedDevice(it.name ?: it.address, it.address) }
+        .map { BondedDevice(it.name ?: it.address, it.address, connected = it.address in connected) }
         .sortedWith(compareByDescending<BondedDevice> { "OBD" in it.name.uppercase() || "ELM" in it.name.uppercase() }.thenBy { it.name })
 }
