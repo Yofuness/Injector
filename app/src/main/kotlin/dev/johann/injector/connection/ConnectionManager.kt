@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import dev.johann.injector.core.elm.SessionLog
 import dev.johann.injector.core.elm.SessionRecorder
+import dev.johann.injector.core.fuel.FuelSnapshot
+import dev.johann.injector.core.fuel.FuelTracker
+import dev.johann.injector.core.fuel.LoadVerdict
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.ObdSession
@@ -11,7 +14,7 @@ import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.core.sim.SimulatedEcuTransport
 import dev.johann.injector.core.transport.TcpTransport
 import dev.johann.injector.core.transport.Transport
-import dev.johann.injector.data.ConnectionSettings
+import dev.johann.injector.data.AppSettings
 import dev.johann.injector.data.DriveDao
 import dev.johann.injector.data.DriveEntity
 import dev.johann.injector.data.SampleEntity
@@ -57,6 +60,9 @@ class ConnectionManager(
     private val _stats = MutableStateFlow<List<PollStats>>(emptyList())
     override val stats: StateFlow<List<PollStats>> = _stats.asStateFlow()
 
+    private val _fuel = MutableStateFlow<FuelSnapshot?>(null)
+    override val fuel: StateFlow<FuelSnapshot?> = _fuel.asStateFlow()
+
     private var job: Job? = null
 
     @Volatile
@@ -87,7 +93,7 @@ class ConnectionManager(
         job?.cancel()
     }
 
-    private suspend fun runSession(config: ConnectionSettings) {
+    private suspend fun runSession(config: AppSettings) {
         val transport = try {
             transportFor(config)
         } catch (e: IllegalStateException) {
@@ -103,6 +109,17 @@ class ConnectionManager(
         val historyBuffer = mutableMapOf<String, ArrayDeque<Sample>>()
         _latest.value = emptyMap()
         _history.value = emptyMap()
+        _fuel.value = null
+        val fuel = FuelTracker(config.fuelParams)
+        var verdictSaved = config.loadVerdict != LoadVerdict.UNKNOWN
+
+        fun remember(sample: Sample) {
+            synchronized(historyBuffer) {
+                val q = historyBuffer.getOrPut(sample.key) { ArrayDeque() }
+                q.addLast(sample)
+                while (sample.atMillis - q.first().atMillis > LiveDataSource.HISTORY_MILLIS) q.removeFirst()
+            }
+        }
 
         val mirrors = scope.launch {
             launch { session.state.collect { _state.value = it } }
@@ -126,10 +143,25 @@ class ConnectionManager(
                 },
                 onSample = { sample ->
                     buffer.add(sample)
-                    synchronized(historyBuffer) {
-                        val q = historyBuffer.getOrPut(sample.key) { ArrayDeque() }
-                        q.addLast(sample)
-                        while (sample.atMillis - q.first().atMillis > LiveDataSource.HISTORY_MILLIS) q.removeFirst()
+                    remember(sample)
+                    fuel.onSample(sample)?.let { snap ->
+                        _fuel.value = snap
+                        // Both estimates are logged next to the raw PIDs so models can be compared later.
+                        val e = snap.estimate
+                        e.loadBased?.let { buffer.add(Sample("est_load_lh", it, snap.atMillis)) }
+                        e.mafBased?.let { buffer.add(Sample("est_maf_lh", it, snap.atMillis)) }
+                        e.shown?.let {
+                            val shown = Sample(LiveDataSource.FUEL_RATE_KEY, it, snap.atMillis)
+                            buffer.add(shown)
+                            remember(shown)
+                        }
+                    }
+                    if (!verdictSaved && fuel.loadCheck.verdict != LoadVerdict.UNKNOWN) {
+                        verdictSaved = true
+                        val verdict = fuel.loadCheck.verdict
+                        settings.update { it.copy(loadVerdict = verdict) }
+                        fuel.params = fuel.params.copy(preferMaf = verdict == LoadVerdict.BROKEN)
+                        Log.i(TAG, "Engine load check: $verdict")
                     }
                 },
             )
@@ -139,7 +171,10 @@ class ConnectionManager(
                 this@ConnectionManager.session = null
                 mirrors.cancel()
                 buffer.flush()
-                buffer.driveId?.let { dao.endDrive(it, System.currentTimeMillis(), endReason(session.state.value)) }
+                buffer.driveId?.let {
+                    val f = _fuel.value
+                    dao.endDrive(it, System.currentTimeMillis(), endReason(session.state.value), f?.tripLiters, f?.tripKm)
+                }
                 recorderWriter?.close()
                 if (_state.value !is SessionState.Ended && _state.value !is SessionState.Failed) {
                     _state.value = SessionState.Idle
@@ -154,7 +189,7 @@ class ConnectionManager(
         else -> "DISCONNECTED"
     }
 
-    private fun transportFor(config: ConnectionSettings): Transport = when (config.kind) {
+    private fun transportFor(config: AppSettings): Transport = when (config.kind) {
         TransportKind.BLUETOOTH -> BluetoothSppTransport(
             context,
             checkNotNull(config.bluetoothAddress) { "Pick your ELM327 under Connection first" },

@@ -6,8 +6,11 @@ import androidx.compose.runtime.Composable
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.johann.injector.codes.CodesState
 import dev.johann.injector.core.session.SessionState
-import dev.johann.injector.data.ConnectionSettings
+import dev.johann.injector.data.AppSettings
+import dev.johann.injector.core.fuel.LoadVerdict
+import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
+import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
@@ -35,20 +38,20 @@ class ScreenshotTest {
         }
 
     @Test fun dashboardLive() = capture("dashboard_live") {
-        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, {}, {})
+        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, {}, {}, {})
     }
 
     @Test fun dashboardLiveDark() = capture("dashboard_live_dark", dark = true) {
-        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, {}, {})
+        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, {}, {}, {})
     }
 
     @Test fun dashboardFailed() = capture("dashboard_failed") {
-        DashboardScreen(SessionState.Failed("No ECU answered 0100. Is the ignition on?"), emptyMap(), emptyMap(), emptyList(), {}, {})
+        DashboardScreen(SessionState.Failed("No ECU answered 0100. Is the ignition on?"), emptyMap(), emptyMap(), emptyList(), null, EconomyUnit.L_PER_100KM, {}, {}, {})
     }
 
     @Test fun connectionBluetooth() = capture("connection_bluetooth") {
         ConnectionScreen(
-            settings = ConnectionSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B", savedProtocol = "3"),
+            settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B", savedProtocol = "3"),
             bondedDevices = listOf(BondedDevice("OBDII", "00:1D:A5:68:98:8B"), BondedDevice("CAR-BT", "41:42:43:44:45:46")),
             state = FakeData.live,
             stats = FakeData.stats,
@@ -67,5 +70,29 @@ class ScreenshotTest {
 
     @Test fun codesClean() = capture("codes_clean") {
         CodesScreen(CodesState.Result(FakeData.codesReport.copy(milOn = false, stored = emptyList(), pending = emptyList(), freezeFrame = null), "Codes cleared"), {}, {})
+    }
+
+    @Test fun drivingMode() = capture("driving_mode") {
+        DrivingModeScreen(FakeData.fuel, FakeData.latest["speed"], EconomyUnit.L_PER_100KM, onClose = {})
+    }
+
+    @Test fun drivingModeMpgDark() = capture("driving_mode_mpg_dark", dark = true) {
+        DrivingModeScreen(FakeData.fuel, FakeData.latest["speed"], EconomyUnit.MPG_US, onClose = {})
+    }
+
+    @Test fun drivingModeStopped() = capture("driving_mode_stopped") {
+        DrivingModeScreen(FakeData.fuel.copy(instantLPer100Km = null, instantLPerHour = 0.8), null, EconomyUnit.L_PER_100KM, onClose = {})
+    }
+
+    @Test @Config(qualifiers = "w412dp-h1400dp-xxhdpi")
+    fun settingsDemo() = capture("settings_demo") {
+        ConnectionScreen(
+            settings = AppSettings(kind = TransportKind.DEMO, loadVerdict = LoadVerdict.OK, fuelCorrection = 1.042),
+            bondedDevices = emptyList(),
+            state = SessionState.Idle,
+            stats = emptyList(),
+            onSettingsChange = {},
+            onRequestBluetoothPermission = {},
+        )
     }
 }

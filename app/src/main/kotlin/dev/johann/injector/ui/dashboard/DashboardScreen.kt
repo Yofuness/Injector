@@ -32,9 +32,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.johann.injector.connection.LiveDataSource
+import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.SessionState
+import dev.johann.injector.data.EconomyUnit
+import dev.johann.injector.ui.Economy
 import dev.johann.injector.ui.Readouts
 
 @Composable
@@ -43,8 +47,11 @@ fun DashboardScreen(
     latest: Map<String, Sample>,
     history: Map<String, List<Sample>>,
     stats: List<PollStats>,
+    fuel: FuelSnapshot?,
+    unit: EconomyUnit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onDrivingMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Auto-setup: once live, tiles are whatever the ECU actually supports.
@@ -58,6 +65,11 @@ fun DashboardScreen(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             StatusCard(state, stats, onConnect, onDisconnect)
+        }
+        if (state is SessionState.Live || fuel != null) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "fuel") {
+                FuelTile(fuel, unit, history[LiveDataSource.FUEL_RATE_KEY].orEmpty(), onDrivingMode)
+            }
         }
         items(keys, key = { it }) { key ->
             ReadingTile(key, latest[key], history[key].orEmpty())
@@ -107,6 +119,41 @@ private fun statusDetail(state: SessionState, stats: List<PollStats>): String? =
     is SessionState.Ended -> "ECU stopped answering"
     is SessionState.Failed -> state.message
     SessionState.Idle -> null
+}
+
+@Composable
+private fun FuelTile(fuel: FuelSnapshot?, unit: EconomyUnit, rateHistory: List<Sample>, onDrivingMode: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (fuel?.estimate?.fuelCut == true) "Fuel economy · fuel cut" else "Fuel economy",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(onClick = onDrivingMode) { Text("Driving mode") }
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                val (value, valueUnit) = Economy.instant(fuel, unit)
+                Text(value, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(6.dp))
+                Text(valueUnit, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text("Trip avg", style = MaterialTheme.typography.labelMedium)
+                    Text("${Economy.trip(fuel, unit)} ${Economy.unitLabel(unit)}", style = MaterialTheme.typography.titleMedium)
+                    fuel?.let {
+                        Text(
+                            "%.1f L · %.1f km".format(it.tripLiters, it.tripKm),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Sparkline(rateHistory, Modifier.fillMaxWidth().height(40.dp))
+        }
+    }
 }
 
 @Composable

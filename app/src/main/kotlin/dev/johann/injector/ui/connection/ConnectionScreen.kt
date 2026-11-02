@@ -30,19 +30,22 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.session.SessionState
-import dev.johann.injector.data.ConnectionSettings
+import dev.johann.injector.data.AppSettings
+import dev.johann.injector.core.fuel.LoadVerdict
+import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
+import dev.johann.injector.ui.Economy
 import dev.johann.injector.ui.Readouts
 
 data class BondedDevice(val name: String, val address: String)
 
 @Composable
 fun ConnectionScreen(
-    settings: ConnectionSettings,
+    settings: AppSettings,
     bondedDevices: List<BondedDevice>?,
     state: SessionState,
     stats: List<PollStats>,
-    onSettingsChange: ((ConnectionSettings) -> ConnectionSettings) -> Unit,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -71,6 +74,9 @@ fun ConnectionScreen(
         }
 
         HorizontalDivider()
+        FuelSection(settings, onSettingsChange)
+
+        HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Record raw sessions", style = MaterialTheme.typography.titleSmall)
@@ -95,9 +101,9 @@ fun ConnectionScreen(
 
 @Composable
 private fun BluetoothSection(
-    settings: ConnectionSettings,
+    settings: AppSettings,
     devices: List<BondedDevice>?,
-    onSettingsChange: ((ConnectionSettings) -> ConnectionSettings) -> Unit,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onRequestPermission: () -> Unit,
 ) {
     Text("Paired devices", style = MaterialTheme.typography.titleSmall)
@@ -128,7 +134,7 @@ private fun BluetoothSection(
 }
 
 @Composable
-private fun TcpSection(settings: ConnectionSettings, onSettingsChange: ((ConnectionSettings) -> ConnectionSettings) -> Unit) {
+private fun TcpSection(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     Text("ELM327-emulator on the laptop, or a Wi-Fi adapter.", style = MaterialTheme.typography.bodyMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
@@ -147,6 +153,32 @@ private fun TcpSection(settings: ConnectionSettings, onSettingsChange: ((Connect
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+@Composable
+private fun FuelSection(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+    Text("Fuel economy unit", style = MaterialTheme.typography.titleSmall)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        val units = EconomyUnit.entries
+        units.forEachIndexed { i, unit ->
+            SegmentedButton(
+                selected = settings.economyUnit == unit,
+                onClick = { onSettingsChange { it.copy(economyUnit = unit) } },
+                shape = SegmentedButtonDefaults.itemShape(i, units.size),
+            ) { Text(Economy.unitLabel(unit)) }
+        }
+    }
+    val source = when (settings.loadVerdict) {
+        LoadVerdict.UNKNOWN -> "Engine load × RPM (load signal gets checked on the first drive)"
+        LoadVerdict.OK -> "Engine load × RPM, capped by air flow"
+        LoadVerdict.BROKEN -> "Air flow (the engine load signal looked wrong)"
+    }
+    Text("Estimate based on: $source", style = MaterialTheme.typography.bodySmall)
+    Text(
+        if (settings.fuelCorrection == 1.0) "Not calibrated yet: log a full tank to calibrate"
+        else "Calibration factor ×%.3f from fill-ups".format(settings.fuelCorrection),
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

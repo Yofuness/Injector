@@ -14,8 +14,8 @@ ABS/airbag/comfort need VW protocols (VCDS territory).
 | --- | --- | --- |
 | 1 | Connect, init, live data on the dashboard | **Done (JVM-tested; Bluetooth untested on car)** |
 | 2 | Code scan and clear | **Done (JVM-tested; untested on car)** |
-| 3 | Base fuel estimate + driving mode | Next |
-| 4 | Fill-up log + learning | |
+| 3 | Base fuel estimate + driving mode | **Done (JVM-tested; model uncalibrated until real drives)** |
+| 4 | Fill-up log + learning | Next |
 | 5 | VCDS calibration import (CSV) | |
 
 Each phase is usable on its own.
@@ -53,14 +53,20 @@ Each phase is usable on its own.
 - [ ] Readiness monitor status (PID 01 bytes B–D) if useful
 - [ ] Mode 0A permanent codes (unlikely on a Mk4; CAN-era feature)
 
-### Phase 3 — fuel estimate + driving mode
+### Phase 3 — fuel estimate + driving mode — done
 
-- Base: fuel ≈ load × RPM × scale factor (default for 1.9 TDI)
-- MAF guard rails: near-zero load on overrun = fuel cut; MAF ÷ minimum diesel AFR caps max fuel
-- Load sanity check on first drive; fall back to MAF-based if load looks broken
-- Log both estimates live (load×RPM and MAF-based) plus the displayed value
-- Instant L/100km, smoothed over a few seconds; trip and tank averages
-- Driving mode: big text, keeps screen awake
+- `core/fuel/FuelModel`: L/h = 0.0062 × load fraction × RPM (≈45 mg/stroke full load), × fill-up correction
+- Overrun fuel cut (load ≤ 3 % above 1100 rpm → 0); MAF ÷ 17 AFR caps the estimate; MAF ÷ 22 logged as the MAF-only estimate
+- `LoadSanityCheck` on the first drive: load must drop on overrun and actually vary; BROKEN switches the main estimate to MAF (saved in settings)
+- `FuelTracker`: integrates per fast sample, 4 s smoothing, gaps > 5 s skipped; trip litres/km/average
+- Logged per step next to raw PIDs: `est_load_lh`, `est_maf_lh`, `est_lh`; drive row gets fuelLiters + distanceKm (Room v2, migration tested)
+- Dashboard fuel tile (instant, trip avg, sparkline); driving mode (huge readout, keeps screen on, L/h when stopped)
+- Units: L/100km default, mpg (US) and mpg (UK); Connection tab renamed Settings
+- Tests: 42 core, 17 app (incl. migration, mpg conversion, 3 driving-mode screenshots)
+
+### Phase 3 — open items
+
+- [ ] Tank average on the fuel tile (needs fill-ups: phase 4)
 
 ### Phase 4 — fill-ups + learning
 

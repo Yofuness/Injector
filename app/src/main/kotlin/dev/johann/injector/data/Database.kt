@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** One connection from ECU-up to ECU-quiet. */
 @Entity(tableName = "drives")
@@ -21,6 +23,10 @@ data class DriveEntity(
     val transport: String,
     val protocol: String? = null,
     val endReason: String? = null,
+    /** Estimated litres burned, from the model in force during the drive. */
+    val fuelLiters: Double? = null,
+    /** Distance integrated from the speed PID. */
+    val distanceKm: Double? = null,
 )
 
 /**
@@ -45,8 +51,8 @@ interface DriveDao {
     @Insert
     suspend fun insertDrive(drive: DriveEntity): Long
 
-    @Query("UPDATE drives SET endedAt = :endedAt, endReason = :reason WHERE id = :id")
-    suspend fun endDrive(id: Long, endedAt: Long, reason: String)
+    @Query("UPDATE drives SET endedAt = :endedAt, endReason = :reason, fuelLiters = :fuelLiters, distanceKm = :distanceKm WHERE id = :id")
+    suspend fun endDrive(id: Long, endedAt: Long, reason: String, fuelLiters: Double?, distanceKm: Double?)
 
     @Insert
     suspend fun insertSamples(samples: List<SampleEntity>)
@@ -58,12 +64,21 @@ interface DriveDao {
     suspend fun sampleCount(driveId: Long): Int
 }
 
-@Database(entities = [DriveEntity::class, SampleEntity::class], version = 1)
+@Database(entities = [DriveEntity::class, SampleEntity::class], version = 2)
 abstract class InjectorDatabase : RoomDatabase() {
     abstract fun drives(): DriveDao
 
     companion object {
         fun create(context: Context): InjectorDatabase =
-            Room.databaseBuilder(context, InjectorDatabase::class.java, "injector.db").build()
+            Room.databaseBuilder(context, InjectorDatabase::class.java, "injector.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drives ADD COLUMN fuelLiters REAL")
+                db.execSQL("ALTER TABLE drives ADD COLUMN distanceKm REAL")
+            }
+        }
     }
 }

@@ -5,17 +5,22 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.johann.injector.core.fuel.FuelModelParams
+import dev.johann.injector.core.fuel.LoadVerdict
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class TransportKind { BLUETOOTH, TCP, DEMO }
 
-data class ConnectionSettings(
+enum class EconomyUnit { L_PER_100KM, MPG_US, MPG_UK }
+
+data class AppSettings(
     val kind: TransportKind = TransportKind.BLUETOOTH,
     val bluetoothAddress: String? = null,
     val bluetoothName: String? = null,
@@ -25,7 +30,15 @@ data class ConnectionSettings(
     val savedProtocol: String? = null,
     /** Debug: write every raw command/response to a session log for replay tests. */
     val recordSessions: Boolean = false,
-)
+    val economyUnit: EconomyUnit = EconomyUnit.L_PER_100KM,
+    /** Fill-up learned multiplier for the fuel estimate (phase 4). */
+    val fuelCorrection: Double = 1.0,
+    /** Outcome of the first-drive check on PID 04; BROKEN switches the estimate to MAF. */
+    val loadVerdict: LoadVerdict = LoadVerdict.UNKNOWN,
+) {
+    val fuelParams: FuelModelParams
+        get() = FuelModelParams(correction = fuelCorrection, preferMaf = loadVerdict == LoadVerdict.BROKEN)
+}
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
 
@@ -40,13 +53,16 @@ class SettingsRepository(context: Context) {
         val tcpPort = intPreferencesKey("tcp_port")
         val protocol = stringPreferencesKey("saved_protocol")
         val record = booleanPreferencesKey("record_sessions")
+        val economyUnit = stringPreferencesKey("economy_unit")
+        val correction = doublePreferencesKey("fuel_correction")
+        val loadVerdict = stringPreferencesKey("load_verdict")
     }
 
-    val settings: Flow<ConnectionSettings> = store.data.map { it.toSettings() }
+    val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
 
-    suspend fun current(): ConnectionSettings = settings.first()
+    suspend fun current(): AppSettings = settings.first()
 
-    suspend fun update(transform: (ConnectionSettings) -> ConnectionSettings) {
+    suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { p ->
             val new = transform(p.toSettings())
             p[Keys.kind] = new.kind.name
@@ -56,21 +72,30 @@ class SettingsRepository(context: Context) {
             p[Keys.tcpPort] = new.tcpPort
             p.setOrRemove(Keys.protocol, new.savedProtocol)
             p[Keys.record] = new.recordSessions
+            p[Keys.economyUnit] = new.economyUnit.name
+            p[Keys.correction] = new.fuelCorrection
+            p[Keys.loadVerdict] = new.loadVerdict.name
         }
     }
 
-    private fun Preferences.toSettings(): ConnectionSettings {
-        val defaults = ConnectionSettings()
-        return ConnectionSettings(
-            kind = this[Keys.kind]?.let { runCatching { TransportKind.valueOf(it) }.getOrNull() } ?: defaults.kind,
+    private fun Preferences.toSettings(): AppSettings {
+        val defaults = AppSettings()
+        return AppSettings(
+            kind = enumOr(this[Keys.kind], defaults.kind),
             bluetoothAddress = this[Keys.btAddress],
             bluetoothName = this[Keys.btName],
             tcpHost = this[Keys.tcpHost] ?: defaults.tcpHost,
             tcpPort = this[Keys.tcpPort] ?: defaults.tcpPort,
             savedProtocol = this[Keys.protocol],
             recordSessions = this[Keys.record] ?: defaults.recordSessions,
+            economyUnit = enumOr(this[Keys.economyUnit], defaults.economyUnit),
+            fuelCorrection = this[Keys.correction] ?: defaults.fuelCorrection,
+            loadVerdict = enumOr(this[Keys.loadVerdict], defaults.loadVerdict),
         )
     }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        name?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
 
     private fun <T> MutablePreferences.setOrRemove(key: Preferences.Key<T>, value: T?) {
         if (value == null) remove(key) else set(key, value)

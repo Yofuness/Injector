@@ -45,8 +45,9 @@ class ConnectionManagerTest {
 
         manager.connect()
         withTimeout(10_000) { manager.state.first { it is SessionState.Live } }
-        delay(3_000)
+        delay(4_000)
         val keys = manager.latest.value.keys
+        val fuel = manager.fuel.value
         manager.disconnect()
         withTimeout(5_000) { manager.state.first { it !is SessionState.Live } }
         delay(300)
@@ -58,6 +59,14 @@ class ConnectionManagerTest {
         assertEquals("DISCONNECTED", drive.endReason)
         assertTrue("samples stored", db.drives().sampleCount(drive.id) > 10)
         assertEquals("protocol saved for next connect", "3", settings.current().savedProtocol)
+
+        assertNotNull("fuel estimate running", fuel)
+        assertTrue("trip distance from speed PID", fuel!!.tripKm > 0)
+        assertEquals(fuel.tripLiters, drive.fuelLiters!!, fuel.tripLiters * 0.5)
+        val keysStored = db.query("SELECT DISTINCT `key` FROM samples", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+        assertTrue("both estimates logged: $keysStored", keysStored.containsAll(listOf("est_load_lh", "est_maf_lh", "est_lh", "rpm")))
     }
 
     @Test fun `scan connects on demand, then clear wipes demo codes`() = runBlocking {

@@ -5,6 +5,8 @@ import dev.johann.injector.core.dtc.DtcReport
 import dev.johann.injector.core.dtc.FreezeFrame
 import dev.johann.injector.core.dtc.FreezeFrameValue
 import dev.johann.injector.core.elm.ElmSetup
+import dev.johann.injector.core.fuel.FuelEstimate
+import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.SessionState
@@ -23,10 +25,11 @@ object FakeData {
     )
 
     private val base = mapOf(
+        "est_lh" to 5.4,
         "speed" to 96.0, "rpm" to 2210.0, "load" to 41.0, "maf" to 38.6, "coolant" to 88.0,
         "battery" to 13.9, "iat" to 31.0, "map" to 152.0, "throttle" to 22.0, "baro" to 101.0,
     )
-    private val fast = setOf("speed", "rpm", "load", "maf")
+    private val fast = setOf("speed", "rpm", "load", "maf", "est_lh")
 
     val latest = base.mapValues { (k, v) -> Sample(k, v, 60_000) }
 
@@ -37,11 +40,20 @@ object FakeData {
         }
     }
 
-    val stats = base.keys.map { k ->
+    val stats = base.keys.filterNot { it.startsWith("est_") }.map { k ->
         if (k in fast) PollStats(k, 2.1, 105.0, false) else PollStats(k, 0.2, 110.0, false)
     } + PollStats("fuel_rate", 0.0, 95.0, true)
 
     val live = SessionState.Live(setup)
+
+    val fuel = FuelSnapshot(
+        atMillis = 60_000,
+        estimate = FuelEstimate(loadBased = 5.4, mafBased = 6.9, shown = 5.4, fuelCut = false, capped = false),
+        instantLPer100Km = 5.6,
+        instantLPerHour = 5.4,
+        tripLiters = 1.92,
+        tripKm = 38.4,
+    )
 
     val codesReport = DtcReport(
         milOn = true,

@@ -1,5 +1,6 @@
 package dev.johann.injector.connection
 
+import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.SessionState
@@ -14,10 +15,16 @@ interface LiveDataSource {
     val history: StateFlow<Map<String, List<Sample>>>
     val stats: StateFlow<List<PollStats>>
 
+    /** Fuel figures for the current drive; null until the first estimate. */
+    val fuel: StateFlow<FuelSnapshot?>
+
     fun connect()
     fun disconnect()
 
     companion object {
         const val HISTORY_MILLIS = 60_000L
+
+        /** History key of the displayed fuel rate (L/h). Also its key in the samples table. */
+        const val FUEL_RATE_KEY = "est_lh"
     }
 }
