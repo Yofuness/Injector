@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.annotation.RequiresPermission
 import dev.johann.injector.core.transport.StreamTransport
 import java.io.IOException
@@ -15,7 +17,7 @@ import java.util.UUID
 
 /** Classic Bluetooth serial link to a paired ELM327 clone. */
 class BluetoothSppTransport(
-    context: Context,
+    private val context: Context,
     private val address: String,
 ) : StreamTransport() {
     private val adapter = context.getSystemService(BluetoothManager::class.java).adapter
@@ -24,10 +26,20 @@ class BluetoothSppTransport(
     override val description = "Bluetooth $address"
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    override fun connectStreams(): Pair<InputStream, OutputStream> {
+    override fun connectStreams(): Pair<InputStream, OutputStream> = try {
+        connectBonded()
+    } catch (e: SecurityException) {
+        throw IOException("Bluetooth permission missing. Settings → Bluetooth → Allow Bluetooth, then connect again.", e)
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private fun connectBonded(): Pair<InputStream, OutputStream> {
         val device = adapter.getRemoteDevice(address)
-        // Discovery slows RFCOMM connects down a lot; we only use bonded devices anyway.
-        adapter.cancelDiscovery()
+        // A running discovery slows RFCOMM connects, but cancelling one needs BLUETOOTH_SCAN on
+        // Android 12+, which this app doesn't ask for (it only uses bonded devices).
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { adapter.cancelDiscovery() }
+        }
         var lastError: IOException? = null
         for ((name, open) in strategies(device)) {
             val s = try {
