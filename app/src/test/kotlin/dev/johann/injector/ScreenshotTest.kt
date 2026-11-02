@@ -7,6 +7,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.johann.injector.codes.CodesState
 import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.data.AppSettings
+import dev.johann.injector.core.dtc.Monitor
 import dev.johann.injector.core.fuel.LoadVerdict
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
@@ -71,7 +72,13 @@ class ScreenshotTest {
     }
 
     @Test fun codesClean() = capture("codes_clean") {
-        CodesScreen(CodesState.Result(FakeData.codesReport.copy(milOn = false, stored = emptyList(), pending = emptyList(), freezeFrame = null), "Codes cleared"), {}, {})
+        CodesScreen(CodesState.Result(
+            FakeData.codesReport.copy(
+                milOn = false, stored = emptyList(), pending = emptyList(), freezeFrame = null,
+                readiness = listOf(Monitor("Misfire", true), Monitor("Boost pressure", false), Monitor("EGR / VVT", false)),
+            ),
+            "Codes cleared",
+        ), {}, {})
     }
 
     @Test fun drivingMode() = capture("driving_mode") {

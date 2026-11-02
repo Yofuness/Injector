@@ -13,8 +13,10 @@ progress: `plan.md`.
   - `dtc/` — `Dtc` (J2012 decode), `DtcParser` (K-line vs CAN told apart by message length parity), `DtcReader` (MIL, modes 03/07/02/04), `DtcDescriptions`
   - `poll/` — `PollScheduler` (FAST round-robin, SLOW every 5 s, drop after 3× NO DATA), `LivePoller` (ECU lost after 30 s)
   - `session/ObdSession` — connect → init → poll; exposes StateFlows
-  - `sim/SimulatedEcuTransport` — fake TDI for Demo mode
-- `app/` — `ConnectionManager` (owns the live session, writes raw samples to Room; `liveSession()` connects on demand), `codes/CodesController` (scan/clear state for the Codes tab), `BluetoothSppTransport`, `data/` (Room, DataStore settings), `ui/` (stateless screens taking plain data).
+  - `sim/SimulatedEcuTransport` — fake TDI for Demo mode (K-line, codes, readiness)
+  - `fuel/` — `FuelModel`, `FuelTracker`, `LoadSanityCheck`, `TankLearning`, `DistanceCalibration`, `GpsDistance`
+  - `vcds/` — `VcdsLogParser`, `VcdsCalibration` (clock alignment by RPM correlation, least-squares fit)
+- `app/` — `ConnectionManager` (owns the live session, writes raw samples to Room; `liveSession()` connects on demand), `codes/CodesController` (scan/clear state for the Codes tab), `fillups/FillUpRepository` (relearns correction + distance factors into settings), `background/` (CompanionDeviceService → `DriveService` foreground drive), `export/CsvExporter`, `vcds/VcdsImporter`, `BluetoothSppTransport`, `data/` (Room, DataStore settings), `ui/` (stateless screens taking plain data).
 - `tools/emulator.sh` — starts ELM327-emulator (venv in `tools/.venv`) on TCP 35000. `JETTA=1` runs `tools/jetta_emulator.py`: stored P0401+P0380, pending P0234, 50 ms reply delay (`ELM_DELAY`). Mode 04 clears codes until restart.
 
 ## Commands
@@ -44,4 +46,6 @@ progress: `plan.md`.
 - Robolectric has no SDK 37 image: `app/src/test/resources/robolectric.properties` pins `sdk=36`.
 - Robolectric on JDK 21 needs `--add-opens java.base/java.io` and `--add-exports java.base/jdk.internal.access` (set in `app/build.gradle.kts`).
 - Dialogs need a full-screen capture: `createComposeRule()` + `captureScreenRoboImage()` (see `DialogScreenshotTest`); `captureRoboImage {}` only grabs the composable.
+- Any text field inside a dialog never idles under Robolectric when screen qualifiers are set; capture those at default size (`TextFieldDialogScreenshotTest`).
+- Clone robustness: `FlakyCloneTransport` + `CloneSoakTest` (core tests) on virtual time.
 - Screenshot tests use `InjectorTheme(dynamicColor = false)` for deterministic colours.

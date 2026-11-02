@@ -68,7 +68,8 @@ class SimulatedEcuTransport(
     private fun mode01(pid: Int): String {
         val bytes = when (pid) {
             in SupportedPids.BLOCKS -> bitmap(pid)
-            0x01 -> if (codesCleared) listOf(0x00, 0x07, 0x65, 0x00) else listOf(0x82, 0x07, 0x65, 0x00)
+            // Diesel readiness: boost + EGR monitors; clearing codes leaves them incomplete.
+            0x01 -> if (codesCleared) listOf(0x00, 0x0F, 0x88, 0x88) else listOf(0x82, 0x0F, 0x88, 0x00)
             else -> values(pid, (clock() - startedAt) / 1000.0) ?: return "NO DATA"
         }
         return "41%02X".format(pid) + bytes.joinToString("") { "%02X".format(it) }

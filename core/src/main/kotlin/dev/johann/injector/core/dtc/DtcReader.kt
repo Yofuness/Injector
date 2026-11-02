@@ -17,6 +17,8 @@ data class DtcReport(
     val pending: List<Dtc>,
     val freezeFrame: FreezeFrame?,
     val scannedAt: Long,
+    /** Supported readiness monitors; empty if PID 01 didn't answer. */
+    val readiness: List<Monitor> = emptyList(),
 )
 
 sealed interface ClearResult {
@@ -33,6 +35,7 @@ class DtcReader(
     suspend fun scan(onStep: (String) -> Unit = {}): DtcReport {
         onStep("Checking engine light")
         val status = mode01Status()
+        val milOn = status?.let { it[0] and 0x80 != 0 }
         onStep("Reading stored codes")
         val stored = readCodes("03", 0x43)
         onStep("Reading pending codes")
@@ -43,7 +46,7 @@ class DtcReader(
         } else {
             null
         }
-        return DtcReport(status, stored, pending, freeze, clock())
+        return DtcReport(milOn, stored, pending, freeze, clock(), status?.let(Readiness::decode).orEmpty())
     }
 
     suspend fun clear(): ClearResult {
@@ -59,11 +62,11 @@ class DtcReader(
         }
     }
 
-    private suspend fun mode01Status(): Boolean? {
+    /** PID 01 data bytes A–D, or null if unsupported/unanswered. */
+    private suspend fun mode01Status(): IntArray? {
         if (0x01 !in supportedPids) return null
         val reply = elm.send("0101") as? ElmReply.Data ?: return null
-        val data = ObdMessages.mode01Data(ObdMessages.parse(reply.lines), 0x01) ?: return null
-        return data[0] and 0x80 != 0
+        return ObdMessages.mode01Data(ObdMessages.parse(reply.lines), 0x01)?.takeIf { it.isNotEmpty() }
     }
 
     private suspend fun readCodes(mode: String, sid: Int): List<Dtc> {

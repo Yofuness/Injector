@@ -41,4 +41,11 @@ class PollSchedulerTest {
         for (t in 0L until 5_000L step 250) s.report(rpm, PollOutcome.VALUE, 50, t)
         assertEquals(4.0, s.stats(4_999).single().hz, 0.01)
     }
+
+    @Test fun `NO DATA streak after real answers is noise, not unsupported`() {
+        val s = PollScheduler(listOf(rpm), maxNoDataStreak = 3)
+        s.report(rpm, PollOutcome.VALUE, 100, 0)
+        repeat(10) { s.report(rpm, PollOutcome.NO_DATA, 100, it + 1L) }
+        assertTrue(!s.stats(20).single().disabled)
+    }
 }

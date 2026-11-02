@@ -178,6 +178,14 @@ private fun SummaryCard(report: DtcReport) {
                     } + if (report.pending.isNotEmpty()) " · ${report.pending.size} pending" else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (report.readiness.isNotEmpty()) {
+                    val notReady = report.readiness.filterNot { it.complete }
+                    Text(
+                        if (notReady.isEmpty()) "Readiness: all ${report.readiness.size} monitors complete"
+                        else "Not ready yet: " + notReady.joinToString { it.name },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 Text(
                     "Scanned " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(report.scannedAt)),
                     style = MaterialTheme.typography.bodySmall,

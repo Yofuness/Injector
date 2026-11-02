@@ -3,6 +3,8 @@ package dev.johann.injector.core
 import dev.johann.injector.core.dtc.Dtc
 import dev.johann.injector.core.dtc.DtcDescriptions
 import dev.johann.injector.core.dtc.DtcParser
+import dev.johann.injector.core.dtc.Monitor
+import dev.johann.injector.core.dtc.Readiness
 import dev.johann.injector.core.obd.ObdMessages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -45,5 +47,23 @@ class DtcTest {
         assertTrue("VW" in DtcDescriptions.describe(Dtc("P1403")))
         assertEquals("Auxiliary emissions controls", DtcDescriptions.describe(Dtc("P0499")))
         assertEquals("Network code", DtcDescriptions.describe(Dtc("U0100")))
+    }
+
+    @Test fun `diesel readiness monitors`() {
+        // B 0x0F: misfire, fuel system, components supported; compression ignition; all complete.
+        // C 0x88 = boost pressure + EGR supported; D 0x80 = EGR not complete.
+        val monitors = Readiness.decode(intArrayOf(0x00, 0x0F, 0x88, 0x80))
+        assertEquals(
+            listOf(
+                Monitor("Misfire", true), Monitor("Fuel system", true), Monitor("Components", true),
+                Monitor("Boost pressure", true), Monitor("EGR / VVT", false),
+            ),
+            monitors,
+        )
+    }
+
+    @Test fun `spark readiness uses the petrol table`() {
+        val monitors = Readiness.decode(intArrayOf(0x00, 0x07, 0x01, 0x01))
+        assertEquals(Monitor("Catalyst", false), monitors.last())
     }
 }

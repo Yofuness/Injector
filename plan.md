@@ -32,10 +32,8 @@ Each phase is usable on its own.
 ### Phase 1 — open items
 
 - [x] Emulator stored DTCs + reply delay (`JETTA=1 tools/emulator.sh`, see `tools/jetta_emulator.py`)
-- [ ] Rest of the Jetta emulator scenario: diesel PID set, K-line protocol, clone quirks (`?`, `STOPPED`)
-- [ ] First real drive with session recording on → turn the log into `ReplayTransport` regression tests
-- [ ] Verify Bluetooth connect to the clone (Johann, on car)
-- [ ] Optional `ATST` tuning once real latencies are known
+- [x] K-line clone quirks: done in Kotlin instead (the Python emulator only speaks CAN). `FlakyCloneTransport` (test) wraps the simulated TDI on ISO 9141-2 with `?` for ATAT/ATS0/suffix, 3.5 s bus init, random STOPPED / NO DATA / silence; `CloneSoakTest` runs 20 virtual minutes. It found and fixed a bug: intermittent NO DATA permanently dropped MAF; now only PIDs that never answered get dropped
+- First real drive and Bluetooth: see "Needs Johann"
 
 ### Phase 2 — codes — done
 
@@ -47,11 +45,13 @@ Each phase is usable on its own.
 - Demo mode has codes too (P0401, P0380 stored; P0234 pending) so the flow can be tried without the car
 - Tests: 34 core (incl. emulator scan → clear → rescan), 10 app (incl. demo scan/clear pipeline, 5 Codes screenshots)
 
+Totals now: 61 core tests (incl. emulator integration + clone soak), 27 app tests, 18 screenshots.
+
 ### Phase 2 — open items
 
 - [ ] Verify on the car: K-line mode 03 format, freeze frame support, clear with ignition on / engine off
-- [ ] Readiness monitor status (PID 01 bytes B–D) if useful
-- [ ] Mode 0A permanent codes (unlikely on a Mk4; CAN-era feature)
+- [x] Readiness monitors (PID 01 bytes B–D, diesel and petrol tables) on the Codes summary; "Not ready yet: …" after a clear
+- Mode 0A permanent codes: skipped, a Mk4 predates them (CAN-era, 2010+)
 
 ### Phase 3 — fuel estimate + driving mode — done
 
@@ -93,7 +93,7 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 
 - [ ] Pair the clone and connect over Bluetooth (PIN 1234/0000); check init log in Settings → Debug
 - [ ] First drive with "Record raw sessions" on → send the session log from `files/sessions/` so it becomes replay tests
-- [ ] Real refresh rate on K-line (Settings → Debug table); `ATST` tuning if slow
+- [ ] Real refresh rate on K-line (Settings → Debug table); `ATST` tuning if slow (send the session log)
 - [ ] Load sanity verdict after first drive (Settings → "Estimate based on")
 - [ ] Code scan on the real ECU: K-line mode 03 format, freeze frame support; clear with ignition on / engine off
 - [ ] Two full fill-ups to get the first calibration

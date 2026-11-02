@@ -14,7 +14,8 @@ enum class PollOutcome { VALUE, NO_DATA, FAILED }
 /**
  * Decides what to poll next. Slow items go out once their interval has passed; the rest of the
  * budget cycles round-robin through the fast (fuel-model) items. An item answering NO DATA
- * several times in a row is dropped, since the ECU evidently doesn't support it.
+ * several times in a row before ever giving a value is dropped: the ECU evidently doesn't
+ * support it. Once it has answered, NO DATA is clone noise and never drops it.
  */
 class PollScheduler(
     items: List<PollItem>,
@@ -25,6 +26,7 @@ class PollScheduler(
     private class State(val item: PollItem) {
         var lastPolled: Long? = null
         var noDataStreak = 0
+        var everAnswered = false
         var disabled = false
         var avgLatency = 0.0
         val pollTimes = ArrayDeque<Long>()
@@ -60,9 +62,10 @@ class PollScheduler(
         when (outcome) {
             PollOutcome.VALUE -> {
                 s.noDataStreak = 0
+                s.everAnswered = true
                 s.pollTimes.addLast(now)
             }
-            PollOutcome.NO_DATA -> if (++s.noDataStreak >= maxNoDataStreak) s.disabled = true
+            PollOutcome.NO_DATA -> if (++s.noDataStreak >= maxNoDataStreak && !s.everAnswered) s.disabled = true
             PollOutcome.FAILED -> Unit
         }
         while (s.pollTimes.isNotEmpty() && now - s.pollTimes.first() > statsWindowMillis) s.pollTimes.removeFirst()

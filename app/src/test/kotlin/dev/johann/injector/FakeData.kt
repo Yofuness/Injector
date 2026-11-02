@@ -4,6 +4,7 @@ import dev.johann.injector.core.dtc.Dtc
 import dev.johann.injector.core.dtc.DtcReport
 import dev.johann.injector.core.dtc.FreezeFrame
 import dev.johann.injector.core.dtc.FreezeFrameValue
+import dev.johann.injector.core.dtc.Monitor
 import dev.johann.injector.core.elm.ElmSetup
 import dev.johann.injector.core.fuel.FuelEstimate
 import dev.johann.injector.core.fuel.DriveSummary
@@ -72,6 +73,7 @@ object FakeData {
             ),
         ),
         scannedAt = 1_793_635_200_000,
+        readiness = listOf(Monitor("Misfire", true), Monitor("Boost pressure", true), Monitor("EGR / VVT", true)),
     )
 
     private const val DAY = 86_400_000L
