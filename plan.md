@@ -113,7 +113,7 @@ tools read, then runs that model on OBD readings during normal drives.
 
 Things that can't be verified without the car, the clone or the phone. Everything else is built and JVM-tested.
 
-- [ ] Pair the clone and connect over Bluetooth (PIN 1234/0000); check init log in Settings → Debug
+- [ ] Pair the clone and connect over Bluetooth (PIN 1234/0000); check init log in Settings → Debug. If it won't connect, say so: the app tries secure SPP, insecure SPP, then channel 1
 - [ ] First drive with "Record raw sessions" on → send the session log from `files/sessions/` so it becomes replay tests
 - [ ] Real refresh rate on K-line (Settings → Debug table); `ATST` tuning if slow (send the session log)
 - [ ] Load sanity verdict after first drive (Settings → "Estimate based on")
@@ -124,18 +124,41 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - [ ] Auto-start: choose the car Bluetooth in Settings, confirm the system dialog, allow notifications; check a drive starts on its own with the phone in your pocket
 - [ ] Battery → Allow; if Android still kills logging, try the root fallback button
 - [ ] Notification shows live L/100km; Stop action works
+- [ ] Fuel stop with the radio on: notification should say "Engine off. Waiting for it to start…" and a new drive should start when the engine does
+- [ ] With GPS on, auto-start still works (if Android refuses location in the background, the drive logs without GPS)
 
 ## Background tracking & auto-connect — done (untested on phone)
 
 - Settings → Start automatically: pick the car's Bluetooth from bonded devices → CompanionDeviceManager association (system confirm dialog) → presence observing
 - `CarPresenceService` (CompanionDeviceService): car appears → `DriveService` with ACTION_CAR_PRESENT; car gone → ACTION_CAR_GONE (only if running)
-- `DriveService`: `connectedDevice` foreground service (+ `location` type when permission granted), persistent notification with live L/100km and trip, Stop action; retries a failed connect up to 8× (~3 min) while the car is present, since the radio comes up before the ECU; stops itself when the session ends
+- `DriveService`: `connectedDevice` foreground service (+ `location` type when permission granted, falling back to plain connectedDevice if Android refuses it from the background), persistent notification with live L/100km and trip, Stop action
+- `DrivePolicy`: while the car Bluetooth is present, a failed connect retries (10 s → 30 s) and an ended drive (engine off, radio on) re-checks every 30 s, so a fuel stop starts a new drive; a manual drive or Stop/Disconnect ends it
+- Car Bluetooth gone: 20 s grace before the drive ends, cancelled if it comes back (calls, head-unit hiccups)
 - Dashboard Connect also goes through the service, so manual drives survive screen-off
 - Battery optimisation status + "Allow" (system dialog); root fallback button (`su`: deviceidle whitelist + appops RUN_ANY_IN_BACKGROUND)
-- Trip ends on car Bluetooth gone or 30 s ECU silence
-- Tests: Robolectric service test (car present → live in foreground → car gone → stopped), retry spacing, root commands
-- Known gap: if the radio stays on with the engine off and the ECU goes quiet, the drive ends and won't restart until the car Bluetooth reconnects
+- Trip ends on car Bluetooth gone (after the grace) or 30 s ECU silence
+- Bluetooth: tries secure SPP, insecure SPP, then reflection channel 1, since clones differ
+- Tests: Robolectric service tests (car present → live → car gone → stopped after grace; short dropout keeps the drive), drive policy, root commands
 - Watch out: a clone left plugged in drains the battery while parked
+
+## Backlog (from the 2026-11-02 review)
+
+Not started. Ranked within each group.
+
+**Worth doing soon**
+- [ ] Database growth: est_* rows are written on every fast sample (~8–10 MB/hour, ~3 GB/year at an hour a day). Store estimates at 1 Hz; they can be recomputed from raw anyway (~20 min)
+- [ ] Fill-ups: date/time field and edit. A fill-up logged later is stamped "now", which can land after the next drive started and break that tank (~45 min)
+- [ ] Session recorder: flush every few seconds; a killed process loses the buffered tail (~5 min)
+- [ ] Don't save drives under ~0.5 km (engine-off code scans create 0 km drives) (~10 min)
+
+**From the original plan, not built**
+- [ ] Rearrangeable dashboard tiles with gauge / number / graph styles (~2 h)
+- [ ] Vico charts and a history view of past drives and tanks (~1–2 h)
+
+**Nice to have**
+- [ ] Real app icon (~15 min)
+- [ ] "Check again" for the engine-load sanity verdict (~10 min)
+- [ ] Weekly auto-export to a chosen folder (~30 min)
 
 ## Decisions
 

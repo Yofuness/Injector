@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -32,28 +34,50 @@ import kotlinx.coroutines.launch
  * Keeps a drive alive in the background with a persistent notification. Started when the car's
  * Bluetooth appears (or the Connect button is tapped); stops when the session ends.
  *
- * A car Bluetooth board comes up with the head unit, often before the ECU answers, so a failed
- * connect is retried while the car is still present.
+ * While the car's Bluetooth is present the service keeps trying: the head unit comes up before
+ * the ECU answers, and a fuel stop with the radio left on goes quiet without the Bluetooth ever
+ * dropping. See [DrivePolicy].
  */
 class DriveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var drive: Job? = null
+    private var carGone: Job? = null
     private var carPresent = false
+    private var waitingForEngine = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val container = (application as InjectorApp).container
         when (intent?.action) {
-            ACTION_STOP, ACTION_CAR_GONE -> {
+            ACTION_STOP -> {
                 carPresent = false
                 container.connection.disconnect()
                 stopSelfSoon()
                 return START_NOT_STICKY
             }
-            ACTION_CAR_PRESENT -> carPresent = true
+            ACTION_CAR_GONE -> {
+                if (drive?.isActive != true) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                // A call or a head-unit hiccup can drop the car Bluetooth for a moment; only end
+                // the drive if it stays gone.
+                carGone?.cancel()
+                carGone = scope.launch {
+                    delay(carGoneGraceMillis)
+                    carPresent = false
+                    container.connection.disconnect()
+                    stopSelfSoon()
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_CAR_PRESENT -> {
+                carGone?.cancel()
+                carPresent = true
+            }
         }
-        startInForeground(notification("Connecting…", null))
+        if (!startInForeground(notification("Connecting…", null))) return START_NOT_STICKY
         if (drive?.isActive != true) drive = scope.launch { runDrive() }
         return START_NOT_STICKY
     }
@@ -62,13 +86,16 @@ class DriveService : Service() {
         val container = (application as InjectorApp).container
         val live = container.connection
         val notifier = scope.launch { updateNotification() }
-        var attempt = 0
+        var failures = 0
         while (true) {
+            waitingForEngine = false
             live.connect()
             val end = live.state.first { it is SessionState.Ended || it is SessionState.Failed || it is SessionState.Idle }
-            val failedEarly = end is SessionState.Failed
-            if (!failedEarly || !carPresent || ++attempt >= RetryPolicy.MAX_ATTEMPTS) break
-            delay(RetryPolicy.delayMillis(attempt))
+            failures = if (end is SessionState.Failed) failures + 1 else 0
+            val next = DrivePolicy.afterSession(end, carPresent, failures)
+            if (next !is DrivePolicy.Next.RetryAfter) break
+            waitingForEngine = end is SessionState.Ended
+            delay(next.millis)
         }
         notifier.cancel()
         stopSelfSoon()
@@ -86,7 +113,7 @@ class DriveService : Service() {
                     "$value $valueUnit · trip ${fuel?.let { "%.1f km".format(it.tripKm) } ?: "–"}"
                 }
                 is SessionState.Failed -> "Retrying: ${s.message}"
-                else -> "Connecting…"
+                else -> if (waitingForEngine) "Engine off. Waiting for it to start…" else "Connecting…"
             }
             manager.notify(NOTIFICATION_ID, notification(text, container.connection.fuel.value?.let { Economy.trip(it, unit) }))
             delay(5_000)
@@ -98,13 +125,28 @@ class DriveService : Service() {
         stopSelf()
     }
 
-    private fun startInForeground(notification: Notification) {
-        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        // GPS in the background needs the location type, which needs the permission up front.
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    /** False if Android refused even the plain connected-device service; the service then stops. */
+    private fun startInForeground(notification: Notification): Boolean {
+        val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        // GPS needs the location type. Started from the background (car presence), Android 14+
+        // may refuse it even with the permission granted; then log the drive without GPS.
+        val wantLocation = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (wantLocation) {
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                return true
+            } catch (e: Exception) {
+                Log.w(TAG, "Location foreground type refused, continuing without GPS", e)
+            }
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, types)
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, base)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Foreground service refused", e)
+            stopSelf()
+            false
+        }
     }
 
     private fun notification(text: String, tripAvg: String?): Notification {
@@ -134,6 +176,11 @@ class DriveService : Service() {
         const val ACTION_STOP = "dev.johann.injector.STOP"
         const val CHANNEL_ID = "drive"
         const val NOTIFICATION_ID = 1
+        private const val TAG = "DriveService"
+
+        /** How long the car Bluetooth may be gone before the drive ends. Tests shorten it. */
+        @VisibleForTesting
+        var carGoneGraceMillis = DrivePolicy.CAR_GONE_GRACE_MILLIS
 
         fun intent(context: Context, action: String? = null) = Intent(context, DriveService::class.java).setAction(action)
 
@@ -150,10 +197,23 @@ class DriveService : Service() {
     }
 }
 
-/** Retries while the car is present: the head unit's Bluetooth is up before the engine is. */
-object RetryPolicy {
-    const val MAX_ATTEMPTS = 8
+/** What the drive service does after a session ends. Pure, so it's tested on the JVM. */
+object DrivePolicy {
+    const val CAR_GONE_GRACE_MILLIS = 20_000L
 
-    /** 10 s, 15 s, 20 s ... capped at 30 s: about 3 minutes in all. */
-    fun delayMillis(attempt: Int): Long = minOf(30_000L, 5_000L + attempt * 5_000L)
+    /** Engine off with the radio on: how often to check whether it has started again. */
+    const val ENGINE_POLL_MILLIS = 30_000L
+
+    sealed interface Next {
+        data object Stop : Next
+        data class RetryAfter(val millis: Long) : Next
+    }
+
+    fun afterSession(end: SessionState, carPresent: Boolean, failures: Int): Next = when {
+        end is SessionState.Idle -> Next.Stop // Stop or Disconnect tapped
+        !carPresent -> Next.Stop // manual drive: one go
+        end is SessionState.Ended -> Next.RetryAfter(ENGINE_POLL_MILLIS) // fuel stop, radio still on
+        end is SessionState.Failed -> Next.RetryAfter(minOf(ENGINE_POLL_MILLIS, 5_000L + failures * 5_000L))
+        else -> Next.Stop
+    }
 }
