@@ -35,6 +35,10 @@ data class AppSettings(
     val fuelCorrection: Double = 1.0,
     /** Outcome of the first-drive check on PID 04; BROKEN switches the estimate to MAF. */
     val loadVerdict: LoadVerdict = LoadVerdict.UNKNOWN,
+    /** Log GPS distance during drives to learn speedometer and odometer error. */
+    val useGps: Boolean = false,
+    val speedPidFactor: Double = 1.0,
+    val odometerFactor: Double = 1.0,
 ) {
     val fuelParams: FuelModelParams
         get() = FuelModelParams(correction = fuelCorrection, preferMaf = loadVerdict == LoadVerdict.BROKEN)
@@ -56,6 +60,9 @@ class SettingsRepository(context: Context) {
         val economyUnit = stringPreferencesKey("economy_unit")
         val correction = doublePreferencesKey("fuel_correction")
         val loadVerdict = stringPreferencesKey("load_verdict")
+        val useGps = booleanPreferencesKey("use_gps")
+        val speedFactor = doublePreferencesKey("speed_pid_factor")
+        val odoFactor = doublePreferencesKey("odometer_factor")
     }
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
@@ -75,6 +82,9 @@ class SettingsRepository(context: Context) {
             p[Keys.economyUnit] = new.economyUnit.name
             p[Keys.correction] = new.fuelCorrection
             p[Keys.loadVerdict] = new.loadVerdict.name
+            p[Keys.useGps] = new.useGps
+            p[Keys.speedFactor] = new.speedPidFactor
+            p[Keys.odoFactor] = new.odometerFactor
         }
     }
 
@@ -91,6 +101,9 @@ class SettingsRepository(context: Context) {
             economyUnit = enumOr(this[Keys.economyUnit], defaults.economyUnit),
             fuelCorrection = this[Keys.correction] ?: defaults.fuelCorrection,
             loadVerdict = enumOr(this[Keys.loadVerdict], defaults.loadVerdict),
+            useGps = this[Keys.useGps] ?: defaults.useGps,
+            speedPidFactor = this[Keys.speedFactor] ?: defaults.speedPidFactor,
+            odometerFactor = this[Keys.odoFactor] ?: defaults.odometerFactor,
         )
     }
 

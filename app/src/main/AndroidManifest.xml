@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- TCP: ELM327-emulator on the laptop, or a Wi-Fi adapter. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Optional: GPS distance while a drive is live, to learn speedometer/odometer error. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 

@@ -10,7 +10,9 @@ import dev.johann.injector.data.AppSettings
 import dev.johann.injector.core.fuel.LoadVerdict
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
+import dev.johann.injector.fillups.FillUpOverview
 import dev.johann.injector.ui.driving.DrivingModeScreen
+import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
@@ -38,15 +40,15 @@ class ScreenshotTest {
         }
 
     @Test fun dashboardLive() = capture("dashboard_live") {
-        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, {}, {}, {})
+        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, 5.3, {}, {}, {})
     }
 
     @Test fun dashboardLiveDark() = capture("dashboard_live_dark", dark = true) {
-        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, {}, {}, {})
+        DashboardScreen(FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, 5.3, {}, {}, {})
     }
 
     @Test fun dashboardFailed() = capture("dashboard_failed") {
-        DashboardScreen(SessionState.Failed("No ECU answered 0100. Is the ignition on?"), emptyMap(), emptyMap(), emptyList(), null, EconomyUnit.L_PER_100KM, {}, {}, {})
+        DashboardScreen(SessionState.Failed("No ECU answered 0100. Is the ignition on?"), emptyMap(), emptyMap(), emptyList(), null, EconomyUnit.L_PER_100KM, null, {}, {}, {})
     }
 
     @Test fun connectionBluetooth() = capture("connection_bluetooth") {
@@ -94,5 +96,13 @@ class ScreenshotTest {
             onSettingsChange = {},
             onRequestBluetoothPermission = {},
         )
+    }
+
+    @Test fun fillUps() = capture("fillups") {
+        FillUpsScreen(FakeData.fillUps, EconomyUnit.L_PER_100KM, {}, {})
+    }
+
+    @Test fun fillUpsEmpty() = capture("fillups_empty") {
+        FillUpsScreen(FillUpOverview(), EconomyUnit.L_PER_100KM, {}, {})
     }
 }

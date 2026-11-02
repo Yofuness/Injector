@@ -21,6 +21,7 @@ import dev.johann.injector.data.SampleEntity
 import dev.johann.injector.data.SettingsRepository
 import dev.johann.injector.data.TransportKind
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -110,7 +111,8 @@ class ConnectionManager(
         _latest.value = emptyMap()
         _history.value = emptyMap()
         _fuel.value = null
-        val fuel = FuelTracker(config.fuelParams)
+        val fuel = FuelTracker(config.fuelParams, speedFactor = config.speedPidFactor)
+        val gps = if (config.useGps) GpsTracker(context) else null
         var verdictSaved = config.loadVerdict != LoadVerdict.UNKNOWN
 
         fun remember(sample: Sample) {
@@ -137,6 +139,7 @@ class ConnectionManager(
             val end = session.run(
                 onSetup = { setup ->
                     if (setup.protocol != config.savedProtocol) settings.update { it.copy(savedProtocol = setup.protocol) }
+                    gps?.let { withContext(Dispatchers.Main) { it.start() } }
                     buffer.driveId = dao.insertDrive(
                         DriveEntity(startedAt = System.currentTimeMillis(), transport = transport.description, protocol = setup.protocol),
                     )
@@ -171,9 +174,14 @@ class ConnectionManager(
                 this@ConnectionManager.session = null
                 mirrors.cancel()
                 buffer.flush()
+                gps?.let { withContext(Dispatchers.Main) { it.stop() } }
                 buffer.driveId?.let {
                     val f = _fuel.value
-                    dao.endDrive(it, System.currentTimeMillis(), endReason(session.state.value), f?.tripLiters, f?.tripKm)
+                    dao.endDrive(
+                        it, System.currentTimeMillis(), endReason(session.state.value),
+                        fuelLiters = f?.tripLiters, distanceKm = f?.rawTripKm,
+                        correction = config.fuelCorrection, gpsKm = gps?.km,
+                    )
                 }
                 recorderWriter?.close()
                 if (_state.value !is SessionState.Ended && _state.value !is SessionState.Failed) {

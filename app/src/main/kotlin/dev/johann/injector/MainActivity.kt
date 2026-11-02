@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,8 +42,11 @@ import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
 import dev.johann.injector.ui.dashboard.DashboardScreen
 import dev.johann.injector.ui.driving.DrivingModeScreen
+import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.theme.InjectorTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +71,7 @@ private fun InjectorRoot(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val codesState by container.codes.state.collectAsStateWithLifecycle()
     val fuel by live.fuel.collectAsStateWithLifecycle()
+    val fillUps by container.fillUps.overview.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var drivingMode by rememberSaveable { mutableStateOf(false) }
 
@@ -74,6 +80,24 @@ private fun InjectorRoot(container: AppContainer) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasBtPermission = it }
+    var onLocationResult by remember { mutableStateOf<(Boolean) -> Unit>({}) }
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        onLocationResult(result[Manifest.permission.ACCESS_FINE_LOCATION] == true)
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)!!.use { container.exporter.writeZip(it) } }.isSuccess
+            }
+            Toast.makeText(context, if (ok) "Exported" else "Export failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val tankLPer100Km = fillUps.currentTankStart?.let {
+        val liters = fillUps.currentTankLiters + (fuel?.tripLiters ?: 0.0)
+        val km = fillUps.currentTankKm + (fuel?.tripKm ?: 0.0)
+        if (km >= 1) liters / km * 100 else null
+    }
 
     if (drivingMode) {
         DrivingModeScreen(fuel, latest["speed"], settings.economyUnit, onClose = { drivingMode = false })
@@ -81,25 +105,32 @@ private fun InjectorRoot(container: AppContainer) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(listOf("Injector", "Codes", "Settings")[tab]) }) },
+        topBar = { TopAppBar(title = { Text(listOf("Injector", "Fill-ups", "Codes", "Settings")[tab]) }) },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Speed, null) }, label = { Text("Dashboard") })
-                NavigationBarItem(tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Build, null) }, label = { Text("Codes") })
-                NavigationBarItem(tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
+                NavigationBarItem(tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.LocalGasStation, null) }, label = { Text("Fill-ups") })
+                NavigationBarItem(tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Build, null) }, label = { Text("Codes") })
+                NavigationBarItem(tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
             }
         },
     ) { padding ->
         val modifier = Modifier.padding(padding)
         when (tab) {
             0 -> DashboardScreen(
-                state, latest, history, stats, fuel, settings.economyUnit,
+                state, latest, history, stats, fuel, settings.economyUnit, tankLPer100Km,
                 onConnect = live::connect,
                 onDisconnect = live::disconnect,
                 onDrivingMode = { drivingMode = true },
                 modifier = modifier,
             )
-            1 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
+            1 -> FillUpsScreen(
+                fillUps, settings.economyUnit,
+                onAdd = { scope.launch { container.fillUps.add(it) } },
+                onDelete = { scope.launch { container.fillUps.delete(it) } },
+                modifier = modifier,
+            )
+            2 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
             else -> ConnectionScreen(
                 settings = settings,
                 bondedDevices = if (hasBtPermission) bondedDevices(context) else null,
@@ -108,6 +139,11 @@ private fun InjectorRoot(container: AppContainer) {
                 onSettingsChange = { change -> scope.launch { container.settings.update(change) } },
                 onRequestBluetoothPermission = { permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                 modifier = modifier,
+                onExport = { exportLauncher.launch("injector-export.zip") },
+                onRequestLocationPermission = { callback ->
+                    onLocationResult = callback
+                    locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                },
             )
         }
     }

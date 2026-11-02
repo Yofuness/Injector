@@ -10,7 +10,10 @@ data class FuelSnapshot(
     /** Smoothed fuel rate; what to show when the car isn't moving. */
     val instantLPerHour: Double,
     val tripLiters: Double,
+    /** Corrected by the learned speed-PID factor. */
     val tripKm: Double,
+    /** As integrated from the speed PID; what gets stored, so factors can be re-learned. */
+    val rawTripKm: Double,
 ) {
     val tripLPer100Km: Double? get() = if (tripKm >= 0.1) tripLiters / tripKm * 100 else null
 }
@@ -21,6 +24,8 @@ data class FuelSnapshot(
  */
 class FuelTracker(
     var params: FuelModelParams = FuelModelParams(),
+    /** Learned speed-PID → real distance factor (see DistanceCalibration). */
+    private val speedFactor: Double = 1.0,
     val smoothingMillis: Long = 4_000,
     /** Readings older than this don't count as current. */
     private val staleMillis: Long = 3_000,
@@ -53,7 +58,7 @@ class FuelTracker(
         val dt = previous?.let { now - it }?.takeIf { it in 1..maxStepMillis } ?: 0L
 
         val liters = rate * dt / 3_600_000.0
-        val km = (speed ?: 0.0) * dt / 3_600_000.0
+        val km = (speed ?: 0.0) * speedFactor * dt / 3_600_000.0
         tripLiters += liters
         tripKm += km
         if (dt > 0) window.addLast(Step(now, dt, liters, km))
@@ -66,7 +71,7 @@ class FuelTracker(
         val instantLph = if (wMillis > 0) wLiters / (wMillis / 3_600_000.0) else rate
         val instantPer100 = if (avgSpeed >= MIN_SPEED_FOR_PER_100) wLiters / wKm * 100 else null
 
-        return FuelSnapshot(now, estimate, instantPer100, instantLph, tripLiters, tripKm)
+        return FuelSnapshot(now, estimate, instantPer100, instantLph, tripLiters, tripKm, tripKm / speedFactor)
     }
 
     private fun current(key: String, now: Long): Double? =

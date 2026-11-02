@@ -6,7 +6,11 @@ import dev.johann.injector.core.dtc.FreezeFrame
 import dev.johann.injector.core.dtc.FreezeFrameValue
 import dev.johann.injector.core.elm.ElmSetup
 import dev.johann.injector.core.fuel.FuelEstimate
+import dev.johann.injector.core.fuel.DriveSummary
+import dev.johann.injector.core.fuel.FillUp
 import dev.johann.injector.core.fuel.FuelSnapshot
+import dev.johann.injector.fillups.FillUpOverview
+import dev.johann.injector.fillups.FillUpRepository
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.SessionState
@@ -53,6 +57,7 @@ object FakeData {
         instantLPerHour = 5.4,
         tripLiters = 1.92,
         tripKm = 38.4,
+        rawTripKm = 38.4,
     )
 
     val codesReport = DtcReport(
@@ -68,4 +73,23 @@ object FakeData {
         ),
         scannedAt = 1_793_635_200_000,
     )
+
+    private const val DAY = 86_400_000L
+
+    /** Three tanks: an early under-estimate, then the calibration catching up; one partial fill. */
+    val fillUps: FillUpOverview = run {
+        val t0 = 1_790_000_000_000L
+        val fills = listOf(
+            FillUp(1, t0, 52.0, 0.0, totalPrice = 88.40),
+            FillUp(2, t0 + 12 * DAY, 46.8, 842.0, totalPrice = 81.43),
+            FillUp(3, t0 + 20 * DAY, 20.0, 380.0, full = false, totalPrice = 35.20),
+            FillUp(4, t0 + 27 * DAY, 25.3, 451.0, totalPrice = 44.28),
+            FillUp(5, t0 + 40 * DAY, 47.5, 870.0, totalPrice = 82.18),
+        )
+        fun drives(from: Int, to: Int, km: Double, lPer100: Double, correction: Double) = (from until to).map { d ->
+            DriveSummary(t0 + d * DAY + 1000, km / (to - from) * lPer100 / 100, km / (to - from), correction)
+        }
+        val drives = drives(0, 12, 700.0, 5.0, 1.0) + drives(12, 27, 650.0, 5.45, 1.112) + drives(27, 40, 800.0, 5.5, 1.07)
+        FillUpRepository.compute(fills, drives + DriveSummary(t0 + 40 * DAY + 5000, 2.1, 38.0))
+    }
 }

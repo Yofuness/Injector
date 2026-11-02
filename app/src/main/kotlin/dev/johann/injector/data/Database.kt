@@ -1,6 +1,7 @@
 package dev.johann.injector.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -13,6 +14,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
 
 /** One connection from ECU-up to ECU-quiet. */
 @Entity(tableName = "drives")
@@ -25,8 +27,23 @@ data class DriveEntity(
     val endReason: String? = null,
     /** Estimated litres burned, from the model in force during the drive. */
     val fuelLiters: Double? = null,
-    /** Distance integrated from the speed PID. */
+    /** Distance integrated from the speed PID (raw, before the learned factor). */
     val distanceKm: Double? = null,
+    /** Fill-up correction in force during the drive; fuelLiters ÷ this = raw model output. */
+    val fuelCorrection: Double? = null,
+    val gpsKm: Double? = null,
+)
+
+@Entity(tableName = "fillups")
+data class FillUpEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val atMillis: Long,
+    val liters: Double,
+    /** Trip odometer since the previous fill-up. */
+    val tripKm: Double,
+    val full: Boolean,
+    val totalPrice: Double? = null,
+    val odometerKm: Double? = null,
 )
 
 /**
@@ -51,11 +68,22 @@ interface DriveDao {
     @Insert
     suspend fun insertDrive(drive: DriveEntity): Long
 
-    @Query("UPDATE drives SET endedAt = :endedAt, endReason = :reason, fuelLiters = :fuelLiters, distanceKm = :distanceKm WHERE id = :id")
-    suspend fun endDrive(id: Long, endedAt: Long, reason: String, fuelLiters: Double?, distanceKm: Double?)
+    @Query(
+        "UPDATE drives SET endedAt = :endedAt, endReason = :reason, fuelLiters = :fuelLiters, " +
+            "distanceKm = :distanceKm, fuelCorrection = :correction, gpsKm = :gpsKm WHERE id = :id",
+    )
+    suspend fun endDrive(id: Long, endedAt: Long, reason: String, fuelLiters: Double?, distanceKm: Double?, correction: Double?, gpsKm: Double?)
+
+    /** Finished drives with a fuel estimate, for fill-up learning. */
+    @Query("SELECT * FROM drives WHERE fuelLiters IS NOT NULL AND distanceKm IS NOT NULL ORDER BY startedAt")
+    fun estimatedDrives(): Flow<List<DriveEntity>>
 
     @Insert
     suspend fun insertSamples(samples: List<SampleEntity>)
+
+    /** Keyset paging for export: samples can run to millions of rows. */
+    @Query("SELECT * FROM samples WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun samplesAfter(afterId: Long, limit: Int): List<SampleEntity>
 
     @Query("SELECT * FROM drives ORDER BY startedAt DESC")
     suspend fun drives(): List<DriveEntity>
@@ -64,9 +92,26 @@ interface DriveDao {
     suspend fun sampleCount(driveId: Long): Int
 }
 
-@Database(entities = [DriveEntity::class, SampleEntity::class], version = 2)
+@Dao
+interface FillUpDao {
+    @Insert
+    suspend fun insert(fill: FillUpEntity): Long
+
+    @Query("DELETE FROM fillups WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM fillups ORDER BY atMillis")
+    fun all(): Flow<List<FillUpEntity>>
+}
+
+@Database(
+    entities = [DriveEntity::class, SampleEntity::class, FillUpEntity::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
+)
 abstract class InjectorDatabase : RoomDatabase() {
     abstract fun drives(): DriveDao
+    abstract fun fillUps(): FillUpDao
 
     companion object {
         fun create(context: Context): InjectorDatabase =

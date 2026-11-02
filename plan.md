@@ -15,8 +15,8 @@ ABS/airbag/comfort need VW protocols (VCDS territory).
 | 1 | Connect, init, live data on the dashboard | **Done (JVM-tested; Bluetooth untested on car)** |
 | 2 | Code scan and clear | **Done (JVM-tested; untested on car)** |
 | 3 | Base fuel estimate + driving mode | **Done (JVM-tested; model uncalibrated until real drives)** |
-| 4 | Fill-up log + learning | Next |
-| 5 | VCDS calibration import (CSV) | |
+| 4 | Fill-up log + learning | **Done (JVM-tested; GPS untested on phone)** |
+| 5 | VCDS calibration import (CSV) | Next (blocked on a sample VCDS log) |
 
 Each phase is usable on its own.
 
@@ -66,21 +66,36 @@ Each phase is usable on its own.
 
 ### Phase 3 — open items
 
-- [ ] Tank average on the fuel tile (needs fill-ups: phase 4)
+- [x] Tank average on the fuel tile (phase 4)
 
-### Phase 4 — fill-ups + learning
+### Phase 4 — fill-ups + learning — done
 
-- Form: litres + trip km (Johann resets the trip every tank), optional price and odometer, "not filled to full" checkbox
-- Learning compares rates (estimated vs actual L/100km), not total litres
-- First full tank sets the scale factor; later tanks update a weighted rolling average (recent tanks count most)
-- Partial fills roll into the next full tank
-- Distance correction: GPS km vs speed-PID km vs trip odometer, learned per tank
-- CSV export of drives + fill-ups
+- Fill-ups tab: add form (litres, trip km, optional total price + odometer, "not filled to full"), history with per-tank real L/100km, what the app said and its error, cost and price/L; delete with confirm
+- Trip km convention: what the trip meter shows at the pump, reset after every fill (partials included); partial fills roll into the next full tank
+- `core/fuel/TankLearning`: compares rates not litres; drives store the correction in force so the raw model output is recovered; first usable tank sets the correction, later ones blend in (weights 0.6^age); tanks with < 20 km logged or ratio outside 0.5–2 are ignored; everything recomputed from history on every change
+- `DistanceCalibration` + `GpsDistance`: optional GPS (switch in Settings, runs only while a drive is live); learns speed-PID factor per drive and odometer factor from fully-covered tanks; both feed the learning and the live trip km
+- Tank average on the dashboard fuel tile (finished drives since last full fill + current drive)
+- Settings → Export: zip with drives.csv, fillups.csv, samples.csv (long format, paged)
+- Room v3 (auto-migration 2→3); migration test covers v1→v3
+- Tests: 51 core, 22 app (incl. repository relearn/undo, exporter, fill-up screenshots)
 
 ### Phase 5 — VCDS calibration
 
 - Import VCDS CSV (injection quantity mg/stroke + RPM) logged at the same time via an OBD Y-splitter
 - Fit load → fuel; once available, fit a weighted MAF + load blend
+
+## Needs Johann
+
+Things that can't be verified without the car, the clone or the phone. Everything else is built and JVM-tested.
+
+- [ ] Pair the clone and connect over Bluetooth (PIN 1234/0000); check init log in Settings → Debug
+- [ ] First drive with "Record raw sessions" on → send the session log from `files/sessions/` so it becomes replay tests
+- [ ] Real refresh rate on K-line (Settings → Debug table); `ATST` tuning if slow
+- [ ] Load sanity verdict after first drive (Settings → "Estimate based on")
+- [ ] Code scan on the real ECU: K-line mode 03 format, freeze frame support; clear with ignition on / engine off
+- [ ] Two full fill-ups to get the first calibration
+- [ ] GPS distance: turn it on, grant location, check a drive's gps_km in the CSV export
+- [ ] VCDS log sample (CSV) with injection quantity + RPM for phase 5
 
 ## Background tracking & auto-connect (after phase 3)
 

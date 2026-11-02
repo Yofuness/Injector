@@ -48,6 +48,9 @@ fun ConnectionScreen(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Asks for location permission; the callback says whether it was granted. */
+    onRequestLocationPermission: (onResult: (Boolean) -> Unit) -> Unit = { it(true) },
+    onExport: () -> Unit = {},
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -75,6 +78,20 @@ fun ConnectionScreen(
 
         HorizontalDivider()
         FuelSection(settings, onSettingsChange)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("GPS distance", style = MaterialTheme.typography.titleSmall)
+                Text("Learns speedometer and odometer error. GPS runs only while a drive is live.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(settings.useGps, onCheckedChange = { on ->
+                if (!on) {
+                    onSettingsChange { it.copy(useGps = false) }
+                } else {
+                    onRequestLocationPermission { granted -> if (granted) onSettingsChange { it.copy(useGps = true) } }
+                }
+            })
+        }
 
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -93,6 +110,14 @@ fun ConnectionScreen(
             if (settings.savedProtocol != null) {
                 TextButton(onClick = { onSettingsChange { it.copy(savedProtocol = null) } }) { Text("Forget") }
             }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Export data", style = MaterialTheme.typography.titleSmall)
+                Text("Drives, fill-ups and every raw reading as CSV files in a zip", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onExport) { Text("Export") }
         }
 
         DebugSection(state, stats)

@@ -49,6 +49,8 @@ fun DashboardScreen(
     stats: List<PollStats>,
     fuel: FuelSnapshot?,
     unit: EconomyUnit,
+    /** Since the last full fill-up, including this drive; null before the first fill-up. */
+    tankLPer100Km: Double?,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onDrivingMode: () -> Unit,
@@ -68,7 +70,7 @@ fun DashboardScreen(
         }
         if (state is SessionState.Live || fuel != null) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "fuel") {
-                FuelTile(fuel, unit, history[LiveDataSource.FUEL_RATE_KEY].orEmpty(), onDrivingMode)
+                FuelTile(fuel, unit, tankLPer100Km, history[LiveDataSource.FUEL_RATE_KEY].orEmpty(), onDrivingMode)
             }
         }
         items(keys, key = { it }) { key ->
@@ -122,7 +124,7 @@ private fun statusDetail(state: SessionState, stats: List<PollStats>): String? =
 }
 
 @Composable
-private fun FuelTile(fuel: FuelSnapshot?, unit: EconomyUnit, rateHistory: List<Sample>, onDrivingMode: () -> Unit) {
+private fun FuelTile(fuel: FuelSnapshot?, unit: EconomyUnit, tankLPer100Km: Double?, rateHistory: List<Sample>, onDrivingMode: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,6 +149,10 @@ private fun FuelTile(fuel: FuelSnapshot?, unit: EconomyUnit, rateHistory: List<S
                             "%.1f L · %.1f km".format(it.tripLiters, it.tripKm),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    tankLPer100Km?.let {
+                        Text("Tank avg", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                        Text("${Economy.format(Economy.economy(it, unit))} ${Economy.unitLabel(unit)}", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

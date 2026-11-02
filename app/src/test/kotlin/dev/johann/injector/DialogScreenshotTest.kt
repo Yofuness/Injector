@@ -5,6 +5,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.johann.injector.codes.CodesState
+import dev.johann.injector.data.EconomyUnit
+import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.theme.InjectorTheme
 import org.junit.Rule
@@ -30,5 +32,26 @@ class DialogScreenshotTest {
             }
         }
         captureScreenRoboImage("src/test/screenshots/codes_clear_dialog.png")
+    }
+}
+
+/**
+ * Any text field inside a dialog never goes idle under Robolectric once screen qualifiers are set
+ * (even a bare TextField), so this one renders at Robolectric's default screen size.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TextFieldDialogScreenshotTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun addFillUpDialog() {
+        compose.setContent {
+            InjectorTheme(dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    FillUpsScreen(FakeData.fillUps, EconomyUnit.L_PER_100KM, {}, {}, showAddDialog = true)
+                }
+            }
+        }
+        captureScreenRoboImage("src/test/screenshots/fillups_add_dialog.png")
     }
 }
