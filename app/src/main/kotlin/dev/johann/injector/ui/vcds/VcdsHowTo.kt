@@ -10,6 +10,7 @@ object VcdsHowTo {
             listOf(
                 "Do one normal drive with Injector connected first. It learns which signals your ECU sends, so the model only uses ones the app can read later.",
                 "You need: the VCDS cable, the laptop with VCDS, and 20–30 minutes of driving. Someone else to watch the laptop helps.",
+                "Worth doing once: log 1 minute at idle and import it. If the import says the drive is too short or the fit is too loose, it found the right fields and you're set for the real drive. If it says \"No injected quantity\", fix the groups first.",
             ),
             numbered = false,
         ),
@@ -19,8 +20,8 @@ object VcdsHowTo {
                 "Unplug the Injector OBD adapter. Plug the VCDS cable into the same port under the dash and into the laptop.",
                 "Start the engine. Open VCDS → Select → 01 - Engine.",
                 "Click \"Meas. Blocks - 08\".",
-                "Type a group number into each of the three boxes and press Go! next to each. On an ALH engine (1999–2003): 001, 003 and 011.",
-                "Check the field names. You need: Injection Quantity (mg/H), Air Mass actual (mg/H) and Boost Pressure actual (mbar). Other engine codes keep them in other groups: try nearby numbers until these names show up.",
+                "Type a group number into each of the three boxes and press Go! next to each. Start with 001, 003 and 011 (ALH and BEW alike).",
+                "Check the field names. You need: Injection Quantity (mg/H), Air Mass actual (mg/H) and Boost Pressure actual (mbar). 003 and 011 should show air mass and boost. If 001 has no injection quantity (possible on a BEW), try other low groups (000–020) until one shows it. Skip fields called requested, specified or limit: those aren't what was injected.",
                 "Sanity check at idle: engine speed about 900 /min, injection quantity about 3–6 mg/H, numbers changing.",
             ),
         ),
