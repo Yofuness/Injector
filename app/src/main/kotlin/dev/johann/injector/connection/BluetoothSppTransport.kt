@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import dev.johann.injector.DebugLog
 import androidx.annotation.RequiresPermission
 import dev.johann.injector.core.transport.StreamTransport
 import java.io.IOException
@@ -45,14 +46,17 @@ class BluetoothSppTransport(
             val s = try {
                 open()
             } catch (e: Exception) {
+                DebugLog.w("Bluetooth", "$name not available", e)
                 continue // reflection path missing on this Android build
             }
             try {
                 s.connect()
                 socket = s
                 connectedVia = name
+                DebugLog.i("Bluetooth", "connected to $address via $name")
                 return s.inputStream to s.outputStream
             } catch (e: IOException) {
+                DebugLog.w("Bluetooth", "$name failed", e)
                 runCatching { s.close() }
                 lastError = e
             }

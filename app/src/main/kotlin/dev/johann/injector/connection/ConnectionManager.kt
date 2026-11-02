@@ -1,7 +1,7 @@
 package dev.johann.injector.connection
 
 import android.content.Context
-import android.util.Log
+import dev.johann.injector.DebugLog
 import dev.johann.injector.core.elm.SessionLog
 import dev.johann.injector.core.elm.SessionRecorder
 import dev.johann.injector.core.fuel.FuelSnapshot
@@ -74,7 +74,10 @@ class ConnectionManager(
     private var session: ObdSession? = null
 
     override fun connect() {
-        if (job?.isActive == true) return
+        if (job?.isActive == true) {
+            DebugLog.i("Connection", "connect ignored: a session is already running (${_state.value::class.simpleName})")
+            return
+        }
         // Set before launching so callers waiting on state never see the previous run's result.
         _state.value = SessionState.Connecting("")
         job = scope.launch { runSession(settings.current()) }
@@ -102,9 +105,11 @@ class ConnectionManager(
         val transport = try {
             transportFor(config)
         } catch (e: IllegalStateException) {
+            DebugLog.w("Connection", "not configured: ${e.message}")
             _state.value = SessionState.Failed(e.message ?: "Not configured")
             return
         }
+        DebugLog.i("Connection", "session starting: ${transport.description}, saved protocol ${config.savedProtocol ?: "none"}")
         val recorderFile = if (config.recordSessions) newSessionLogFile() else null
         val recorderWriter = recorderFile?.bufferedWriter()?.apply { appendLine(SessionLog.HEADER) }
         val recorder = recorderWriter?.let { w -> SessionRecorder { w.appendLine(SessionLog.format(it)) } }
@@ -130,7 +135,17 @@ class ConnectionManager(
         }
 
         val mirrors = scope.launch {
-            launch { session.state.collect { _state.value = it } }
+            launch {
+                session.state.collect {
+                    _state.value = it
+                    when (it) {
+                        is SessionState.Live -> DebugLog.i("Connection", "live: protocol ${it.setup.protocol}, ${it.setup.supportedPids.size} PIDs; " + it.setup.log.joinToString(" | "))
+                        is SessionState.Failed -> DebugLog.w("Connection", "failed: ${it.message}")
+                        is SessionState.Ended -> DebugLog.i("Connection", "ended: ${it.reason}")
+                        else -> DebugLog.i("Connection", it.toString())
+                    }
+                }
+            }
             launch { session.latest.collect { _latest.value = it } }
             launch { session.stats.collect { _stats.value = it } }
             launch {
@@ -172,11 +187,11 @@ class ConnectionManager(
                         val verdict = fuel.loadCheck.verdict
                         settings.update { it.copy(loadVerdict = verdict) }
                         fuel.params = fuel.params.copy(preferMaf = verdict == LoadVerdict.BROKEN)
-                        Log.i(TAG, "Engine load check: $verdict")
+                        DebugLog.i("Fuel", "engine load check: $verdict")
                     }
                 },
             )
-            Log.i(TAG, "Session ended: $end")
+            DebugLog.i("Connection", "session finished: $end")
         } finally {
             withContext(NonCancellable) {
                 this@ConnectionManager.session = null
@@ -189,7 +204,7 @@ class ConnectionManager(
                     // Duration matters too: on an ECU without the speed PID every drive reads 0 km.
                     if ((f?.rawTripKm ?: 0.0) < minDriveKm && endedAt - buffer.startedAt < minDriveMillis) {
                         dao.deleteDrive(it)
-                        Log.i(TAG, "Discarded a %.2f km drive".format(f?.rawTripKm ?: 0.0))
+                        DebugLog.i("Connection", "discarded a %.2f km drive".format(f?.rawTripKm ?: 0.0))
                         return@let
                     }
                     dao.endDrive(
@@ -248,9 +263,5 @@ class ConnectionManager(
             val batch = mutex.withLock { pending.toList().also { pending.clear() } }
             if (batch.isNotEmpty()) dao.insertSamples(batch)
         }
-    }
-
-    private companion object {
-        const val TAG = "ConnectionManager"
     }
 }

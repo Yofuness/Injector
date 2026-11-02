@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -96,6 +98,7 @@ private fun InjectorRoot(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val codesState by container.codes.state.collectAsStateWithLifecycle()
     val fuel by live.fuel.collectAsStateWithLifecycle()
+    val eventLog by DebugLog.lines.collectAsStateWithLifecycle()
     val fillUps by container.fillUps.overview.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var drivingMode by rememberSaveable { mutableStateOf(false) }
@@ -281,6 +284,11 @@ private fun InjectorRoot(container: AppContainer) {
                 // VCDS writes CSV in Windows-1252; mime types from file managers vary, so accept anything.
                 onImportVcds = { vcdsLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
                 onVcdsHowTo = { vcdsHowTo = true },
+                eventLog = eventLog,
+                onCopyEventLog = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Injector event log", eventLog.joinToString("\n")))
+                },
                 onRequestLocationPermission = { callback ->
                     onLocationResult = callback
                     locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))

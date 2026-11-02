@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
-import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -21,6 +20,8 @@ import dev.johann.injector.MainActivity
 import dev.johann.injector.R
 import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.ui.Economy
+import dev.johann.injector.DebugLog
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps a drive alive in the background with a persistent notification. Started when the car's
@@ -46,10 +48,20 @@ class DriveService : Service() {
     private var carPresent = false
     private var waitingForEngine = false
 
+    /** Completed to cut a retry wait short (Connect tapped). */
+    private var retryNow: CompletableDeferred<Unit>? = null
+
+    private fun describe(s: SessionState) = when (s) {
+        is SessionState.Failed -> "failed: ${s.message}"
+        is SessionState.Ended -> "ended: ${s.reason}"
+        else -> s::class.simpleName ?: "?"
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val container = (application as InjectorApp).container
+        DebugLog.i("Service", "start: ${intent?.action?.substringAfterLast('.') ?: "manual"} (drive running: ${drive?.isActive == true})")
         when (intent?.action) {
             ACTION_STOP -> {
                 carPresent = false
@@ -65,8 +77,10 @@ class DriveService : Service() {
                 // A call or a head-unit hiccup can drop the car Bluetooth for a moment; only end
                 // the drive if it stays gone.
                 carGone?.cancel()
+                DebugLog.i("Service", "car gone: ending the drive in ${carGoneGraceMillis / 1000} s unless it comes back")
                 carGone = scope.launch {
                     delay(carGoneGraceMillis)
+                    DebugLog.i("Service", "car still gone: ending the drive")
                     carPresent = false
                     container.connection.disconnect()
                     stopSelfSoon()
@@ -74,12 +88,19 @@ class DriveService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_CAR_PRESENT -> {
+                if (carGone?.isActive == true) DebugLog.i("Service", "car back within the grace period: drive continues")
                 carGone?.cancel()
                 carPresent = true
             }
         }
         if (!startInForeground(notification("Connecting…", null))) return START_NOT_STICKY
-        if (drive?.isActive != true) drive = scope.launch { runDrive() }
+        if (drive?.isActive != true) {
+            drive = scope.launch { runDrive() }
+        } else if (intent?.action == null) {
+            // Connect tapped while the loop waits between attempts: try now instead of waiting.
+            DebugLog.i("Service", "Connect tapped while waiting: retrying now")
+            retryNow?.complete(Unit)
+        }
         return START_NOT_STICKY
     }
 
@@ -90,14 +111,19 @@ class DriveService : Service() {
         var failures = 0
         while (true) {
             waitingForEngine = false
+            DebugLog.i("Service", "connecting (car present: $carPresent, failures so far: $failures)")
             live.connect()
             val end = live.state.first { it is SessionState.Ended || it is SessionState.Failed || it is SessionState.Idle }
             failures = if (end is SessionState.Failed) failures + 1 else 0
             val next = DrivePolicy.afterSession(end, carPresent, failures)
+            DebugLog.i("Service", "session ended: ${describe(end)} → $next")
             if (next !is DrivePolicy.Next.RetryAfter) break
             waitingForEngine = end is SessionState.Ended
-            delay(next.millis)
+            val wake = CompletableDeferred<Unit>().also { retryNow = it }
+            withTimeoutOrNull(next.millis) { wake.await() }
+            retryNow = null
         }
+        DebugLog.i("Service", "stopping")
         notifier.cancel()
         stopSelfSoon()
     }
@@ -137,14 +163,14 @@ class DriveService : Service() {
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
                 return true
             } catch (e: Exception) {
-                Log.w(TAG, "Location foreground type refused, continuing without GPS", e)
+                DebugLog.w("Service", "location foreground type refused, continuing without GPS", e)
             }
         }
         return try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, base)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Foreground service refused", e)
+            DebugLog.w("Service", "foreground service refused", e)
             stopSelf()
             false
         }
@@ -177,7 +203,6 @@ class DriveService : Service() {
         const val ACTION_STOP = "dev.johann.injector.STOP"
         const val CHANNEL_ID = "drive"
         const val NOTIFICATION_ID = 1
-        private const val TAG = "DriveService"
 
         /** How long the car Bluetooth may be gone before the drive ends. Tests shorten it. */
         @VisibleForTesting

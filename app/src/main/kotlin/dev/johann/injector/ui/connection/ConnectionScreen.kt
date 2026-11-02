@@ -82,6 +82,9 @@ fun ConnectionScreen(
     autoStart: AutoStartUi = AutoStartUi(),
     onImportVcds: () -> Unit = {},
     onVcdsHowTo: () -> Unit = {},
+    /** Recent connection/background events (DebugLog), newest last. */
+    eventLog: List<String> = emptyList(),
+    onCopyEventLog: () -> Unit = {},
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -156,6 +159,7 @@ fun ConnectionScreen(
         }
 
         DebugSection(state, stats)
+        EventLogSection(eventLog, onCopyEventLog)
     }
 }
 
@@ -354,6 +358,32 @@ private fun FuelSection(settings: AppSettings, onSettingsChange: ((AppSettings) 
         else "Calibration factor ×%.3f from fill-ups".format(settings.fuelCorrection),
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+@Composable
+private fun EventLogSection(lines: List<String>, onCopy: () -> Unit) {
+    var showAll by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Event log", style = MaterialTheme.typography.titleSmall)
+            Text("Connections, car Bluetooth and retries. Copy it to send when something goes wrong.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (lines.isNotEmpty()) TextButton(onClick = onCopy) { Text("Copy") }
+    }
+    if (lines.isEmpty()) {
+        Text("Nothing yet.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val shown = if (showAll) lines.asReversed() else lines.takeLast(15).asReversed()
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+            shown.forEach { Text(it, style = mono) }
+        }
+    }
+    if (lines.size > 15) {
+        TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all ${lines.size}") }
+    }
 }
 
 @Composable

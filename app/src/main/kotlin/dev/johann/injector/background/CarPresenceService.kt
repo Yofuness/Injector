@@ -5,6 +5,7 @@ import android.companion.CompanionDeviceService
 import android.companion.DevicePresenceEvent
 import android.os.Build
 import androidx.annotation.RequiresApi
+import dev.johann.injector.DebugLog
 
 /**
  * Woken by the system when the associated car Bluetooth board comes into or out of range.
@@ -13,28 +14,34 @@ import androidx.annotation.RequiresApi
  */
 class CarPresenceService : CompanionDeviceService() {
     @Deprecated("Android 12 path")
-    override fun onDeviceAppeared(address: String) = carAppeared()
+    override fun onDeviceAppeared(address: String) = carAppeared("onDeviceAppeared(address)")
 
     @Deprecated("Android 12 path")
-    override fun onDeviceDisappeared(address: String) = carGone()
+    override fun onDeviceDisappeared(address: String) = carGone("onDeviceDisappeared(address)")
 
     @Deprecated("Android 13-15 path")
-    override fun onDeviceAppeared(associationInfo: AssociationInfo) = carAppeared()
+    override fun onDeviceAppeared(associationInfo: AssociationInfo) = carAppeared("onDeviceAppeared(association)")
 
     @Deprecated("Android 13-15 path")
-    override fun onDeviceDisappeared(associationInfo: AssociationInfo) = carGone()
+    override fun onDeviceDisappeared(associationInfo: AssociationInfo) = carGone("onDeviceDisappeared(association)")
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
         when (event.event) {
-            DevicePresenceEvent.EVENT_BT_CONNECTED, DevicePresenceEvent.EVENT_BLE_APPEARED -> carAppeared()
-            DevicePresenceEvent.EVENT_BT_DISCONNECTED, DevicePresenceEvent.EVENT_BLE_DISAPPEARED -> carGone()
+            DevicePresenceEvent.EVENT_BT_CONNECTED, DevicePresenceEvent.EVENT_BLE_APPEARED -> carAppeared("presence event ${event.event}")
+            DevicePresenceEvent.EVENT_BT_DISCONNECTED, DevicePresenceEvent.EVENT_BLE_DISAPPEARED -> carGone("presence event ${event.event}")
+            else -> DebugLog.i("Car", "presence event ${event.event} ignored")
         }
     }
 
-    private fun carAppeared() = DriveService.start(this, DriveService.ACTION_CAR_PRESENT)
+    private fun carAppeared(via: String) {
+        DebugLog.i("Car", "car Bluetooth appeared ($via)")
+        runCatching { DriveService.start(this, DriveService.ACTION_CAR_PRESENT) }
+            .onFailure { DebugLog.w("Car", "couldn't start the drive service", it) }
+    }
 
-    private fun carGone() {
+    private fun carGone(via: String) {
+        DebugLog.i("Car", "car Bluetooth gone ($via)")
         // Only tell a running drive; never start the service just to stop it. If no drive is
         // running the app may be in the background, where startService throws.
         runCatching { startService(DriveService.intent(this, DriveService.ACTION_CAR_GONE)) }

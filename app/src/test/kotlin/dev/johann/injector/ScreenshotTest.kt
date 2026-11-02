@@ -54,7 +54,8 @@ class ScreenshotTest {
         DashboardScreen(SessionState.Failed("No ECU answered 0100. Is the ignition on?"), emptyMap(), emptyMap(), emptyList(), null, EconomyUnit.L_PER_100KM, null, {}, {}, {})
     }
 
-    @Test fun connectionBluetooth() = capture("connection_bluetooth") {
+    @Test @Config(qualifiers = "w412dp-h2400dp-xxhdpi")
+    fun connectionBluetooth() = capture("connection_bluetooth") {
         ConnectionScreen(
             settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B", savedProtocol = "3"),
             bondedDevices = listOf(BondedDevice("OBDII", "00:1D:A5:68:98:8B"), BondedDevice("CAR-BT", "41:42:43:44:45:46")),
@@ -62,6 +63,15 @@ class ScreenshotTest {
             stats = FakeData.stats,
             onSettingsChange = {},
             onRequestBluetoothPermission = {},
+            eventLog = listOf(
+                "17:02:11 [Car] car Bluetooth appeared (presence event 2)",
+                "17:02:11 [Service] start: CAR_PRESENT (drive running: false)",
+                "17:02:11 [Service] connecting (car present: true, failures so far: 0)",
+                "17:02:11 [Connection] session starting: Bluetooth 00:1D:A5:68:98:8B, saved protocol 3",
+                "17:02:13 [Bluetooth] connected to 00:1D:A5:68:98:8B via secure SPP",
+                "17:02:18 [Connection] failed: No ECU answered 0100. Is the ignition on?",
+                "17:02:18 [Service] session ended: failed: No ECU answered 0100. Is the ignition on? → RetryAfter(millis=10000)",
+            ),
         )
     }
 
