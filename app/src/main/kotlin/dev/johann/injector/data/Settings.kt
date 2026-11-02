@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.johann.injector.core.fuel.FuelModelParams
 import dev.johann.injector.core.fuel.LoadVerdict
+import dev.johann.injector.core.vcds.VcdsModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -48,6 +49,13 @@ data class AppSettings(
     val mafCoef: Double? = null,
     /** When the VCDS fit was applied; only tanks after this train the fill-up correction. 0 = never. */
     val vcdsCalibratedAt: Long = 0,
+    /** Model trained on a VCDS-only drive (serialized [VcdsModel]), and a one-line summary of its fit. */
+    val vcdsModel: String? = null,
+    val vcdsModelInfo: String? = null,
+    /** Fill-ups decided the VCDS model is the better estimate. */
+    val useVcds: Boolean = false,
+    /** PIDs the ECU answered on the last connect; tells the VCDS fit which signals it may use. */
+    val obdPids: Set<Int>? = null,
 ) {
     val fuelParams: FuelModelParams
         get() = FuelModelParams(
@@ -55,6 +63,8 @@ data class AppSettings(
             correction = fuelCorrection,
             preferMaf = loadVerdict == LoadVerdict.BROKEN,
             mafCoef = mafCoef,
+            vcdsModel = VcdsModel.deserialize(vcdsModel),
+            useVcds = useVcds,
         )
 }
 
@@ -82,6 +92,10 @@ class SettingsRepository(context: Context) {
         val loadRpmScale = doublePreferencesKey("load_rpm_scale")
         val mafCoef = doublePreferencesKey("maf_coef")
         val vcdsAt = longPreferencesKey("vcds_calibrated_at")
+        val vcdsModel = stringPreferencesKey("vcds_model")
+        val vcdsModelInfo = stringPreferencesKey("vcds_model_info")
+        val useVcds = booleanPreferencesKey("use_vcds")
+        val obdPids = stringPreferencesKey("obd_pids")
     }
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
@@ -109,6 +123,10 @@ class SettingsRepository(context: Context) {
             p[Keys.loadRpmScale] = new.loadRpmScale
             p.setOrRemove(Keys.mafCoef, new.mafCoef)
             p[Keys.vcdsAt] = new.vcdsCalibratedAt
+            p.setOrRemove(Keys.vcdsModel, new.vcdsModel)
+            p.setOrRemove(Keys.vcdsModelInfo, new.vcdsModelInfo)
+            p[Keys.useVcds] = new.useVcds
+            p.setOrRemove(Keys.obdPids, new.obdPids?.sorted()?.joinToString(","))
         }
     }
 
@@ -133,6 +151,10 @@ class SettingsRepository(context: Context) {
             loadRpmScale = this[Keys.loadRpmScale] ?: defaults.loadRpmScale,
             mafCoef = this[Keys.mafCoef],
             vcdsCalibratedAt = this[Keys.vcdsAt] ?: defaults.vcdsCalibratedAt,
+            vcdsModel = this[Keys.vcdsModel],
+            vcdsModelInfo = this[Keys.vcdsModelInfo],
+            useVcds = this[Keys.useVcds] ?: defaults.useVcds,
+            obdPids = this[Keys.obdPids]?.split(",")?.mapNotNull { it.toIntOrNull() }?.toSet(),
         )
     }
 

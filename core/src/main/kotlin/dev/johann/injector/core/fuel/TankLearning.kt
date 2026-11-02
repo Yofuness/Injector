@@ -22,9 +22,28 @@ data class DriveSummary(
     val speedKm: Double,
     val correctionUsed: Double = 1.0,
     val gpsKm: Double? = null,
+    /** Uncorrected load × RPM litres; older drives didn't store it, so fall back to shown ÷ correction. */
+    val loadLiters: Double? = null,
+    /** Uncorrected VCDS-model litres; null for drives before a VCDS model existed. */
+    val vcdsLiters: Double? = null,
 ) {
-    val rawLiters: Double get() = fuelLiters / correctionUsed
+    val rawLiters: Double get() = loadLiters ?: (fuelLiters / correctionUsed)
+
+    fun litersFor(source: FuelSource): Double? = when (source) {
+        FuelSource.LOAD -> rawLiters
+        FuelSource.VCDS -> vcdsLiters
+    }
 }
+
+enum class FuelSource { LOAD, VCDS }
+
+/** Which estimate the app shows, and why. Spreads are the variation of actual ÷ estimate across tanks. */
+data class ModelChoice(
+    val source: FuelSource,
+    val tanksCompared: Int,
+    val loadSpread: Double? = null,
+    val vcdsSpread: Double? = null,
+)
 
 /** Learned distance errors: multiply a reading by its factor to get real (GPS) km. */
 data class DistanceFactors(val speedPid: Double = 1.0, val odometer: Double = 1.0)
@@ -98,10 +117,12 @@ object TankLearning {
     fun currentTankStart(fills: List<FillUp>): Long? = fills.filter { it.full }.maxOfOrNull { it.atMillis }
 
     /** actual ÷ raw-estimated rate for one tank, or null if the tank can't be used. */
-    fun ratio(tank: Tank, factors: DistanceFactors = DistanceFactors()): Double? {
-        if (tank.loggedKm < MIN_LOGGED_KM || tank.tripKm <= 0) return null
+    fun ratio(tank: Tank, factors: DistanceFactors = DistanceFactors(), source: FuelSource = FuelSource.LOAD): Double? {
+        val drives = tank.drives.filter { it.litersFor(source) != null }
+        val km = drives.sumOf { it.speedKm }
+        if (km < MIN_LOGGED_KM || tank.tripKm <= 0) return null
         val actual = tank.liters / (tank.tripKm * factors.odometer)
-        val estimated = tank.drives.sumOf { it.rawLiters } / (tank.loggedKm * factors.speedPid)
+        val estimated = drives.sumOf { it.litersFor(source)!! } / (km * factors.speedPid)
         if (estimated <= 0) return null
         return (actual / estimated).takeIf { it in PLAUSIBLE_RATIO }
     }
@@ -111,9 +132,14 @@ object TankLearning {
      * blend in as a rolling average weighted towards recent tanks. Null until a tank is usable.
      * Tanks that started before [sinceMillis] (the last VCDS calibration) are ignored.
      */
-    fun correction(tanks: List<Tank>, factors: DistanceFactors = DistanceFactors(), sinceMillis: Long = 0): Double? {
-        // A VCDS calibration replaces the base model; tanks driven on the old one no longer apply.
-        val ratios = tanks.filter { it.startMillis >= sinceMillis }.mapNotNull { ratio(it, factors) }
+    fun correction(
+        tanks: List<Tank>,
+        factors: DistanceFactors = DistanceFactors(),
+        sinceMillis: Long = 0,
+        source: FuelSource = FuelSource.LOAD,
+    ): Double? {
+        // A splitter calibration replaces the load model; tanks driven on the old one no longer apply.
+        val ratios = tanks.filter { source == FuelSource.VCDS || it.startMillis >= sinceMillis }.mapNotNull { ratio(it, factors, source) }
         if (ratios.isEmpty()) return null
         var weightSum = 0.0
         var sum = 0.0
@@ -123,5 +149,40 @@ object TankLearning {
             sum += w * r
         }
         return sum / weightSum
+    }
+
+    /**
+     * Load × RPM vs the VCDS-trained model, judged on tanks where both ran. A constant offset is
+     * what the correction factor fixes, so the winner is the model whose actual ÷ estimate ratio
+     * varies least between tanks. With one shared tank, the one closer to 1 wins. With none yet,
+     * the VCDS model is shown when it exists: it was fitted to measured fuel.
+     */
+    fun chooseModel(tanks: List<Tank>, factors: DistanceFactors, hasVcdsModel: Boolean): ModelChoice {
+        if (!hasVcdsModel) return ModelChoice(FuelSource.LOAD, 0)
+        val pairs = tanks.mapNotNull { t ->
+            val l = ratio(t, factors, FuelSource.LOAD) ?: return@mapNotNull null
+            val v = ratio(t, factors, FuelSource.VCDS) ?: return@mapNotNull null
+            l to v
+        }
+        return when (pairs.size) {
+            0 -> ModelChoice(FuelSource.VCDS, 0)
+            1 -> {
+                val (l, v) = pairs.single()
+                val dl = kotlin.math.abs(l - 1)
+                val dv = kotlin.math.abs(v - 1)
+                ModelChoice(if (dv <= dl) FuelSource.VCDS else FuelSource.LOAD, 1, dl, dv)
+            }
+            else -> {
+                val sl = spread(pairs.map { it.first })
+                val sv = spread(pairs.map { it.second })
+                ModelChoice(if (sv <= sl) FuelSource.VCDS else FuelSource.LOAD, pairs.size, sl, sv)
+            }
+        }
+    }
+
+    /** Coefficient of variation. */
+    private fun spread(xs: List<Double>): Double {
+        val mean = xs.average()
+        return kotlin.math.sqrt(xs.sumOf { (it - mean) * (it - mean) } / xs.size) / mean
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.johann.injector.core.fuel.FillUp
+import dev.johann.injector.core.fuel.FuelSource
 import dev.johann.injector.core.fuel.Tank
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.FillUpEntity
@@ -118,6 +119,16 @@ private fun LearningCard(o: FillUpOverview, unit: EconomyUnit) {
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (o.model.tanksCompared > 0 || o.model.source == FuelSource.VCDS) {
+                Text(
+                    when {
+                        o.model.tanksCompared == 0 -> "Showing the VCDS model until a tank has run both estimates"
+                        o.model.source == FuelSource.VCDS -> "VCDS model beats load × RPM over ${o.model.tanksCompared} tank${if (o.model.tanksCompared == 1) "" else "s"}"
+                        else -> "Load × RPM beats the VCDS model over ${o.model.tanksCompared} tank${if (o.model.tanksCompared == 1) "" else "s"}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (o.factors.speedPid != 1.0 || o.factors.odometer != 1.0) {
                 Text(
                     "Speedometer %+.1f%% · odometer %+.1f%% vs GPS".format((1 / o.factors.speedPid - 1) * 100, (1 / o.factors.odometer - 1) * 100),

@@ -32,6 +32,10 @@ data class DriveEntity(
     /** Fill-up correction in force during the drive; fuelLiters ÷ this = raw model output. */
     val fuelCorrection: Double? = null,
     val gpsKm: Double? = null,
+    /** Uncorrected load × RPM litres, so fill-ups can compare models. */
+    val loadLiters: Double? = null,
+    /** Uncorrected VCDS-model litres; backfilled from samples when a model is applied. */
+    val vcdsLiters: Double? = null,
 )
 
 @Entity(tableName = "fillups")
@@ -70,9 +74,26 @@ interface DriveDao {
 
     @Query(
         "UPDATE drives SET endedAt = :endedAt, endReason = :reason, fuelLiters = :fuelLiters, " +
-            "distanceKm = :distanceKm, fuelCorrection = :correction, gpsKm = :gpsKm WHERE id = :id",
+            "distanceKm = :distanceKm, fuelCorrection = :correction, gpsKm = :gpsKm, " +
+            "loadLiters = :loadLiters, vcdsLiters = :vcdsLiters WHERE id = :id",
     )
-    suspend fun endDrive(id: Long, endedAt: Long, reason: String, fuelLiters: Double?, distanceKm: Double?, correction: Double?, gpsKm: Double?)
+    suspend fun endDrive(
+        id: Long,
+        endedAt: Long,
+        reason: String,
+        fuelLiters: Double?,
+        distanceKm: Double?,
+        correction: Double?,
+        gpsKm: Double?,
+        loadLiters: Double?,
+        vcdsLiters: Double?,
+    )
+
+    @Query("UPDATE drives SET vcdsLiters = :liters WHERE id = :id")
+    suspend fun setVcdsLiters(id: Long, liters: Double?)
+
+    @Query("SELECT * FROM samples WHERE driveId = :driveId ORDER BY atMillis")
+    suspend fun samplesForDrive(driveId: Long): List<SampleEntity>
 
     /** Finished drives with a fuel estimate, for fill-up learning. */
     @Query("SELECT * FROM drives WHERE fuelLiters IS NOT NULL AND distanceKm IS NOT NULL ORDER BY startedAt")
@@ -109,8 +130,8 @@ interface FillUpDao {
 
 @Database(
     entities = [DriveEntity::class, SampleEntity::class, FillUpEntity::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class InjectorDatabase : RoomDatabase() {
     abstract fun drives(): DriveDao

@@ -1,5 +1,7 @@
 package dev.johann.injector.core.fuel
 
+import dev.johann.injector.core.vcds.VcdsModel
+
 /**
  * Fuel-rate estimate for a 1.9 TDI from standard PIDs.
  *
@@ -24,6 +26,10 @@ data class FuelModelParams(
     val preferMaf: Boolean = false,
     /** L/h per g/s of MAF added to the load term, when a VCDS fit found the blend clearly better. */
     val mafCoef: Double? = null,
+    /** Model trained on a VCDS-only drive; always computed and logged when present. */
+    val vcdsModel: VcdsModel? = null,
+    /** Show the VCDS model instead of load × RPM (fill-ups decided it's the better one). */
+    val useVcds: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_LOAD_RPM_SCALE = 0.0062
@@ -35,6 +41,8 @@ data class FuelModelParams(
 data class FuelEstimate(
     val loadBased: Double?,
     val mafBased: Double?,
+    /** VCDS-trained model, uncorrected; null without a model or its inputs. */
+    val vcdsBased: Double? = null,
     /** What the app displays: main estimate, corrected and capped. */
     val shown: Double?,
     val fuelCut: Boolean,
@@ -42,7 +50,7 @@ data class FuelEstimate(
 )
 
 object FuelModel {
-    fun estimate(load: Double?, rpm: Double?, maf: Double?, p: FuelModelParams): FuelEstimate {
+    fun estimate(load: Double?, rpm: Double?, maf: Double?, p: FuelModelParams, map: Double? = null): FuelEstimate {
         val fuelCut = load != null && rpm != null && load <= p.overrunLoadPercent && rpm >= p.overrunMinRpm
         val loadBased = if (load != null && rpm != null) {
             if (fuelCut) 0.0 else p.loadRpmScale * (load / 100) * rpm + (p.mafCoef?.let { c -> maf?.let { c * it } } ?: 0.0)
@@ -50,16 +58,18 @@ object FuelModel {
             null
         }
         val mafBased = maf?.let { gramsPerSecondToLph(it / p.nominalAfr) }
+        val vcdsBased = p.vcdsModel?.let { if (fuelCut) 0.0 else it.lph(rpm, maf, map) }
         val cap = maf?.let { gramsPerSecondToLph(it / p.minAfr) }
 
         val primary = when {
             fuelCut -> 0.0
+            p.useVcds && vcdsBased != null -> vcdsBased
             p.preferMaf -> mafBased ?: loadBased
             else -> loadBased ?: mafBased
         }
         val corrected = primary?.times(p.correction)
         val capped = corrected != null && cap != null && corrected > cap
-        return FuelEstimate(loadBased, mafBased, if (capped) cap else corrected, fuelCut, capped)
+        return FuelEstimate(loadBased, mafBased, vcdsBased, if (capped) cap else corrected, fuelCut, capped)
     }
 
     private fun gramsPerSecondToLph(gps: Double) = gps * 3600 / FuelModelParams.DIESEL_DENSITY_G_PER_L

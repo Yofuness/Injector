@@ -8,6 +8,7 @@ import dev.johann.injector.core.elm.ElmInitializer
 import dev.johann.injector.core.elm.ElmSetup
 import dev.johann.injector.core.elm.SessionRecorder
 import dev.johann.injector.core.obd.Pids
+import dev.johann.injector.core.obd.PollRate
 import dev.johann.injector.core.poll.LivePoller
 import dev.johann.injector.core.poll.PollItem
 import dev.johann.injector.core.poll.PollScheduler
@@ -42,6 +43,8 @@ class ObdSession(
     private val recorder: SessionRecorder? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val ecuLostAfterMillis: Long = 30_000,
+    /** Keys to poll fast on top of the defaults, e.g. boost when the VCDS model needs it. */
+    private val promoteToFast: Set<String> = emptySet(),
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -77,7 +80,7 @@ class ObdSession(
             dtcReader = DtcReader(elm, setup.supportedPids, clock)
             _state.value = SessionState.Live(setup)
 
-            val items = pollItemsFor(setup)
+            val items = pollItemsFor(setup, promoteToFast)
             val poller = LivePoller(elm, PollScheduler(items), clock, ecuLostAfterMillis)
             val reason = poller.run(onStats = { _stats.value = it }) { sample ->
                 _latest.update { it + (sample.key to sample) }
@@ -97,8 +100,11 @@ class ObdSession(
     }
 
     companion object {
-        fun pollItemsFor(setup: ElmSetup): List<PollItem> =
+        fun pollItemsFor(setup: ElmSetup, promoteToFast: Set<String> = emptySet()): List<PollItem> =
             Pids.all.filter { it.code in setup.supportedPids }
-                .map { PollItem.of(it, setup.singleResponseSuffix) } + PollItem.BATTERY
+                .map { pid ->
+                    val item = PollItem.of(pid, setup.singleResponseSuffix)
+                    if (pid.key in promoteToFast) PollItem(item.key, item.command, PollRate.FAST, item.parse) else item
+                } + PollItem.BATTERY
     }
 }

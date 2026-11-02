@@ -13,6 +13,7 @@ import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
 import dev.johann.injector.fillups.FillUpOverview
 import dev.johann.injector.ui.driving.DrivingModeScreen
+import dev.johann.injector.ui.vcds.VcdsHowToScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.BondedDevice
@@ -96,7 +97,10 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w412dp-h1700dp-xxhdpi")
     fun settingsDemo() = capture("settings_demo") {
         ConnectionScreen(
-            settings = AppSettings(kind = TransportKind.DEMO, loadVerdict = LoadVerdict.OK, fuelCorrection = 1.042, carName = "MDI BT", carAddress = "41:42:43:44:45:46"),
+            settings = AppSettings(
+                kind = TransportKind.DEMO, loadVerdict = LoadVerdict.OK, fuelCorrection = 1.042, carName = "MDI BT", carAddress = "41:42:43:44:45:46",
+                obdPids = setOf(0x04, 0x0C), vcdsModel = "AIR|-3.1|0.4|0.041", vcdsModelInfo = "air + rpm from 26 min · ±0.31 L/h",
+            ),
             bondedDevices = emptyList(),
             state = SessionState.Idle,
             stats = emptyList(),
@@ -111,5 +115,10 @@ class ScreenshotTest {
 
     @Test fun fillUpsEmpty() = capture("fillups_empty") {
         FillUpsScreen(FillUpOverview(), EconomyUnit.L_PER_100KM, {}, {})
+    }
+
+    @Test @Config(qualifiers = "w412dp-h1900dp-xxhdpi")
+    fun vcdsHowTo() = capture("vcds_howto") {
+        VcdsHowToScreen(onClose = {})
     }
 }

@@ -67,6 +67,7 @@ fun ConnectionScreen(
     onExport: () -> Unit = {},
     autoStart: AutoStartUi = AutoStartUi(),
     onImportVcds: () -> Unit = {},
+    onVcdsHowTo: () -> Unit = {},
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -97,21 +98,7 @@ fun ConnectionScreen(
 
         HorizontalDivider()
         FuelSection(settings, onSettingsChange)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("VCDS calibration", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (settings.vcdsCalibratedAt == 0L) {
-                        "Optional: log injection quantity + RPM in VCDS while the app logs the same drive (Y-splitter), then import the CSV"
-                    } else {
-                        "Calibrated " + java.text.DateFormat.getDateInstance().format(java.util.Date(settings.vcdsCalibratedAt)) +
-                            if (settings.mafCoef != null) " (load + air flow blend)" else " (load × RPM)"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            TextButton(onClick = onImportVcds) { Text("Import") }
-        }
+        VcdsSection(settings, onImportVcds, onVcdsHowTo)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("GPS distance", style = MaterialTheme.typography.titleSmall)
@@ -270,6 +257,28 @@ private fun AutoStartSection(
 }
 
 @Composable
+private fun VcdsSection(settings: AppSettings, onImport: () -> Unit, onHowTo: () -> Unit) {
+    Column {
+        Text("VCDS calibration (optional)", style = MaterialTheme.typography.titleSmall)
+        Text(
+            when {
+                settings.vcdsModel != null -> "Model: ${settings.vcdsModelInfo ?: "trained"}. " +
+                    if (settings.useVcds) "Shown, because it matches your tanks better." else "Logged next to load × RPM; fill-ups decide."
+                settings.vcdsCalibratedAt != 0L -> "Load × RPM calibrated " + java.text.DateFormat.getDateInstance().format(java.util.Date(settings.vcdsCalibratedAt)) +
+                    if (settings.mafCoef != null) " (load + air flow blend)" else ""
+                settings.obdPids == null -> "Do one drive with Injector first, then log a drive in VCDS and import the CSV."
+                else -> "Log one drive in VCDS on its own, then import the CSV. No splitter needed."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row {
+            TextButton(onClick = onHowTo) { Text("How to log in VCDS") }
+            TextButton(onClick = onImport) { Text("Import log") }
+        }
+    }
+}
+
+@Composable
 private fun FuelSection(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     Text("Fuel economy unit", style = MaterialTheme.typography.titleSmall)
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -282,7 +291,7 @@ private fun FuelSection(settings: AppSettings, onSettingsChange: ((AppSettings) 
             ) { Text(Economy.unitLabel(unit)) }
         }
     }
-    val source = when (settings.loadVerdict) {
+    val source = if (settings.useVcds && settings.vcdsModel != null) "VCDS-trained model, fuel cut from engine load" else when (settings.loadVerdict) {
         LoadVerdict.UNKNOWN -> "Engine load × RPM (load signal gets checked on the first drive)"
         LoadVerdict.OK -> "Engine load × RPM, capped by air flow"
         LoadVerdict.BROKEN -> "Air flow (the engine load signal looked wrong)"

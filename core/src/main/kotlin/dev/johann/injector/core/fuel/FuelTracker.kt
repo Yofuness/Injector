@@ -14,6 +14,9 @@ data class FuelSnapshot(
     val tripKm: Double,
     /** As integrated from the speed PID; what gets stored, so factors can be re-learned. */
     val rawTripKm: Double,
+    /** Uncorrected model outputs integrated over the drive, for fill-ups to compare models. */
+    val rawLoadLiters: Double = 0.0,
+    val rawVcdsLiters: Double? = null,
 ) {
     val tripLPer100Km: Double? get() = if (tripKm >= 0.1) tripLiters / tripKm * 100 else null
 }
@@ -36,6 +39,9 @@ class FuelTracker(
     private var lastStep: Long? = null
     private var tripLiters = 0.0
     private var tripKm = 0.0
+    private var rawLoadLiters = 0.0
+    private var rawVcdsLiters = 0.0
+    private var vcdsSeen = false
     private val window = ArrayDeque<Step>()
     val loadCheck = LoadSanityCheck()
 
@@ -51,7 +57,7 @@ class FuelTracker(
         val speed = current("speed", now)
         loadCheck.onStep(now, load, rpm, speed)
 
-        val estimate = FuelModel.estimate(load, rpm, current("maf", now), params)
+        val estimate = FuelModel.estimate(load, rpm, current("maf", now), params, current("map", now))
         val rate = estimate.shown ?: return null
         val previous = lastStep
         lastStep = now
@@ -61,6 +67,11 @@ class FuelTracker(
         val km = (speed ?: 0.0) * speedFactor * dt / 3_600_000.0
         tripLiters += liters
         tripKm += km
+        estimate.loadBased?.let { rawLoadLiters += it * dt / 3_600_000.0 }
+        estimate.vcdsBased?.let {
+            vcdsSeen = true
+            rawVcdsLiters += it * dt / 3_600_000.0
+        }
         if (dt > 0) window.addLast(Step(now, dt, liters, km))
         while (window.isNotEmpty() && now - window.first().atMillis > smoothingMillis) window.removeFirst()
 
@@ -71,14 +82,17 @@ class FuelTracker(
         val instantLph = if (wMillis > 0) wLiters / (wMillis / 3_600_000.0) else rate
         val instantPer100 = if (avgSpeed >= MIN_SPEED_FOR_PER_100) wLiters / wKm * 100 else null
 
-        return FuelSnapshot(now, estimate, instantPer100, instantLph, tripLiters, tripKm, tripKm / speedFactor)
+        return FuelSnapshot(
+            now, estimate, instantPer100, instantLph, tripLiters, tripKm, tripKm / speedFactor,
+            rawLoadLiters, rawVcdsLiters.takeIf { vcdsSeen },
+        )
     }
 
     private fun current(key: String, now: Long): Double? =
         latest[key]?.takeIf { now - it.atMillis <= staleMillis }?.value
 
     companion object {
-        val FAST_KEYS = setOf("load", "rpm", "maf", "speed")
+        val FAST_KEYS = setOf("load", "rpm", "maf", "speed", "map")
 
         /** Below this L/100km is meaningless (approaches infinity); show L/h instead. */
         const val MIN_SPEED_FOR_PER_100 = 5.0

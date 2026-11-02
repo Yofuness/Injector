@@ -87,6 +87,28 @@ Totals now: 61 core tests (incl. emulator integration + clone soak), 27 app test
 - Result dialog (points, clock offset, fit quality, which model) → Apply sets the base model, resets the fill-up correction to 1.0, and only tanks after that date train it again
 - Tests: parser, offset + scale recovery, unrelated-drive refusal, blend choice, importer end-to-end with Room
 
+### Phase 5b — VCDS-only calibration (no Y-splitter) — done (synthetic logs; real log unverified)
+
+Johann has no Y-splitter, so VCDS logs a drive on its own and Injector learns from the file afterwards.
+VCDS gives the truth (injected quantity); Injector fits a model that predicts it from signals **both**
+tools read, then runs that model on OBD readings during normal drives.
+
+| Signal | VCDS (measuring block) | OBD (clone) | Conversion |
+| --- | --- | --- | --- |
+| RPM | Engine speed /min | PID 0C | none |
+| Air mass | Air Mass actual, mg/stroke | PID 10, g/s | g/s = mg/stroke × rpm × 2 / 60 / 1000 |
+| Boost | Boost Pressure actual, mbar abs | PID 0B, kPa abs | kPa = mbar / 10 |
+| Fuel (truth) | Injection Quantity, mg/stroke | not available | L/h = mg × rpm × 2 × 60 / 1e6 / 0.832 |
+
+- **Instructions:** Settings → VCDS calibration → "How to log in VCDS" (15 numbered steps + troubleshooting); same text in `docs/vcds-logging.md`
+- `VcdsLogParser.parseTable`: every column becomes a channel timed by its own group's STAMP; finders prefer "actual" over "specified" and skip duty cycles, limits and injection timing
+- `VcdsModelFitter`: fuelling points only (IQ > 1 mg; overrun stays with OBD load ≈ 0); IQ = c0 + c·rpm/1000 + Σ c·feature over every subset of {air, boost} the ECU reports over OBD (`obdPids` saved on each connect); every 5th point held out; fewest features within 5 % of the best held-out error wins; refuses R² < 0.6
+- Import picks the path: app samples overlapping the log → splitter calibration (Phase 5); otherwise → standalone model
+- Apply: model saved; every past drive replayed through it (`vcdsLiters` backfill, boost held up to 6 s for old slow-polled drives); new drives log `est_vcds_lh` and per-drive `loadLiters` / `vcdsLiters` (Room v4); boost is polled fast when the model uses it
+- Fill-ups decide (`TankLearning.chooseModel`): on tanks where both ran, the model whose actual ÷ estimate ratio varies least wins (a steady offset is what the correction fixes); one tank → closer to 1; none → the VCDS model (it's measured). Each model has its own correction
+- Settings and Fill-ups show which estimate is shown and why
+- Tests: 68 core (channel finding, fit + OBD-unit prediction, feature skipping, model choice), 30 app (VCDS-only import → apply → backfill vs integrated truth), screenshots of the how-to and result dialog
+
 ## Needs Johann
 
 Things that can't be verified without the car, the clone or the phone. Everything else is built and JVM-tested.
@@ -98,7 +120,7 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - [ ] Code scan on the real ECU: K-line mode 03 format, freeze frame support; clear with ignition on / engine off
 - [ ] Two full fill-ups to get the first calibration
 - [ ] GPS distance: turn it on, grant location, check a drive's gps_km in the CSV export
-- [ ] VCDS import with a real log: if it says "no columns found", send the CSV so the parser can be matched to your VCDS version
+- [ ] VCDS-only drive: follow Settings → VCDS calibration → "How to log in VCDS" (or `docs/vcds-logging.md`), import, Apply; send the CSV if the import complains
 - [ ] Auto-start: choose the car Bluetooth in Settings, confirm the system dialog, allow notifications; check a drive starts on its own with the phone in your pocket
 - [ ] Battery → Allow; if Android still kills logging, try the root fallback button
 - [ ] Notification shows live L/100km; Stop action works

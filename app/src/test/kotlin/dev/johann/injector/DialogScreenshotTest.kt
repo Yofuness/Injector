@@ -7,6 +7,10 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.johann.injector.codes.CodesState
 import dev.johann.injector.core.vcds.FitQuality
 import dev.johann.injector.core.vcds.VcdsCalibrationResult
+import dev.johann.injector.core.vcds.VcdsFeature
+import dev.johann.injector.core.vcds.VcdsModel
+import dev.johann.injector.core.vcds.VcdsModelFit
+import dev.johann.injector.ui.vcds.VcdsModelDialog
 import dev.johann.injector.ui.vcds.VcdsResultDialog
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.ui.fillups.FillUpsScreen
@@ -53,6 +57,24 @@ class DialogScreenshotTest {
             }
         }
         captureScreenRoboImage("src/test/screenshots/vcds_result_dialog.png")
+    }
+
+    @Test fun vcdsModelDialog() {
+        compose.setContent {
+            InjectorTheme(dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    VcdsModelDialog(
+                        VcdsModelFit(
+                            model = VcdsModel(listOf(VcdsFeature.AIR), -3.1, listOf(0.041), 0.4),
+                            points = 1_318, holdoutRmseMg = 1.4, holdoutR2 = 0.91, holdoutRmseLph = 0.31,
+                            skipped = listOf(VcdsFeature.BOOST), ecu = "038 906 018 GN,ADVMB,1.9l R4 EDC", minutes = 26.0,
+                        ),
+                        onApply = {}, onDismiss = {},
+                    )
+                }
+            }
+        }
+        captureScreenRoboImage("src/test/screenshots/vcds_model_dialog.png")
     }
 }
 

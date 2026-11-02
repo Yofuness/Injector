@@ -13,6 +13,7 @@ import dev.johann.injector.core.session.ObdSession
 import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.core.sim.SimulatedEcuTransport
 import dev.johann.injector.core.transport.TcpTransport
+import dev.johann.injector.core.vcds.VcdsFeature
 import dev.johann.injector.core.transport.Transport
 import dev.johann.injector.data.AppSettings
 import dev.johann.injector.data.DriveDao
@@ -105,7 +106,9 @@ class ConnectionManager(
         val recorderWriter = recorderFile?.bufferedWriter()?.apply { appendLine(SessionLog.HEADER) }
         val recorder = recorderWriter?.let { w -> SessionRecorder { w.appendLine(SessionLog.format(it)) } }
 
-        val session = ObdSession(transport, config.savedProtocol, recorder).also { session = it }
+        // Boost changes as fast as fuel does; poll it fast when the VCDS model depends on it.
+        val promote = if (config.fuelParams.vcdsModel?.features?.contains(VcdsFeature.BOOST) == true) setOf("map") else emptySet()
+        val session = ObdSession(transport, config.savedProtocol, recorder, promoteToFast = promote).also { session = it }
         val buffer = SampleBuffer(dao)
         val historyBuffer = mutableMapOf<String, ArrayDeque<Sample>>()
         _latest.value = emptyMap()
@@ -138,7 +141,7 @@ class ConnectionManager(
         try {
             val end = session.run(
                 onSetup = { setup ->
-                    if (setup.protocol != config.savedProtocol) settings.update { it.copy(savedProtocol = setup.protocol) }
+                    settings.update { it.copy(savedProtocol = setup.protocol, obdPids = setup.supportedPids) }
                     gps?.let { withContext(Dispatchers.Main) { it.start() } }
                     buffer.driveId = dao.insertDrive(
                         DriveEntity(startedAt = System.currentTimeMillis(), transport = transport.description, protocol = setup.protocol),
@@ -153,6 +156,7 @@ class ConnectionManager(
                         val e = snap.estimate
                         e.loadBased?.let { buffer.add(Sample("est_load_lh", it, snap.atMillis)) }
                         e.mafBased?.let { buffer.add(Sample("est_maf_lh", it, snap.atMillis)) }
+                        e.vcdsBased?.let { buffer.add(Sample("est_vcds_lh", it, snap.atMillis)) }
                         e.shown?.let {
                             val shown = Sample(LiveDataSource.FUEL_RATE_KEY, it, snap.atMillis)
                             buffer.add(shown)
@@ -181,6 +185,7 @@ class ConnectionManager(
                         it, System.currentTimeMillis(), endReason(session.state.value),
                         fuelLiters = f?.tripLiters, distanceKm = f?.rawTripKm,
                         correction = config.fuelCorrection, gpsKm = gps?.km,
+                        loadLiters = f?.rawLoadLiters, vcdsLiters = f?.rawVcdsLiters,
                     )
                 }
                 recorderWriter?.close()

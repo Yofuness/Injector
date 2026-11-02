@@ -46,7 +46,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johann.injector.background.CarAssociation
 import dev.johann.injector.background.DriveService
 import dev.johann.injector.background.RootAllowlist
-import dev.johann.injector.core.vcds.VcdsCalibrationResult
 import dev.johann.injector.data.AppSettings
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.AutoStartUi
@@ -56,7 +55,10 @@ import dev.johann.injector.ui.dashboard.DashboardScreen
 import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.theme.InjectorTheme
+import dev.johann.injector.ui.vcds.VcdsHowToScreen
+import dev.johann.injector.ui.vcds.VcdsModelDialog
 import dev.johann.injector.ui.vcds.VcdsResultDialog
+import dev.johann.injector.vcds.VcdsImport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -148,7 +150,8 @@ private fun InjectorRoot(container: AppContainer) {
             }
         },
     )
-    var vcdsResult by remember { mutableStateOf<VcdsCalibrationResult?>(null) }
+    var vcdsResult by remember { mutableStateOf<VcdsImport?>(null) }
+    var vcdsHowTo by rememberSaveable { mutableStateOf(false) }
     val vcdsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -162,15 +165,19 @@ private fun InjectorRoot(container: AppContainer) {
                 .onFailure { Toast.makeText(context, it.message ?: "Couldn't read the log", Toast.LENGTH_LONG).show() }
         }
     }
-    vcdsResult?.let { result ->
-        VcdsResultDialog(
-            result,
-            onApply = {
-                vcdsResult = null
-                scope.launch { container.vcds.apply(result) }
-            },
-            onDismiss = { vcdsResult = null },
-        )
+    vcdsResult?.let { import ->
+        val apply = {
+            vcdsResult = null
+            scope.launch {
+                withContext(Dispatchers.IO) { container.vcds.apply(import) }
+                Toast.makeText(context, "VCDS calibration applied", Toast.LENGTH_SHORT).show()
+            }
+            Unit
+        }
+        when (import) {
+            is VcdsImport.SameDrive -> VcdsResultDialog(import.result, onApply = apply, onDismiss = { vcdsResult = null })
+            is VcdsImport.Standalone -> VcdsModelDialog(import.fit, onApply = apply, onDismiss = { vcdsResult = null })
+        }
     }
     val tankLPer100Km = fillUps.currentTankStart?.let {
         val liters = fillUps.currentTankLiters + (fuel?.tripLiters ?: 0.0)
@@ -178,6 +185,10 @@ private fun InjectorRoot(container: AppContainer) {
         if (km >= 1) liters / km * 100 else null
     }
 
+    if (vcdsHowTo) {
+        VcdsHowToScreen(onClose = { vcdsHowTo = false })
+        return
+    }
     if (drivingMode) {
         DrivingModeScreen(fuel, latest["speed"], settings.economyUnit, onClose = { drivingMode = false })
         return
@@ -223,6 +234,7 @@ private fun InjectorRoot(container: AppContainer) {
                 autoStart = autoStart,
                 // VCDS writes CSV in Windows-1252; mime types from file managers vary, so accept anything.
                 onImportVcds = { vcdsLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
+                onVcdsHowTo = { vcdsHowTo = true },
                 onRequestLocationPermission = { callback ->
                     onLocationResult = callback
                     locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
