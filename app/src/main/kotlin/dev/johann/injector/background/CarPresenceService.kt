@@ -19,11 +19,16 @@ class CarPresenceService : CompanionDeviceService() {
     @Deprecated("Android 12 path")
     override fun onDeviceDisappeared(address: String) = carGone("onDeviceDisappeared(address)")
 
+    // Android 16 delivers every event twice: here and to onDevicePresenceEvent. Only use these before it.
     @Deprecated("Android 13-15 path")
-    override fun onDeviceAppeared(associationInfo: AssociationInfo) = carAppeared("onDeviceAppeared(association)")
+    override fun onDeviceAppeared(associationInfo: AssociationInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) carAppeared("onDeviceAppeared(association)")
+    }
 
     @Deprecated("Android 13-15 path")
-    override fun onDeviceDisappeared(associationInfo: AssociationInfo) = carGone("onDeviceDisappeared(association)")
+    override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) carGone("onDeviceDisappeared(association)")
+    }
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     override fun onDevicePresenceEvent(event: DevicePresenceEvent) {

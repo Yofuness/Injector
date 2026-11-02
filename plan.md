@@ -121,7 +121,7 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - [ ] Two full fill-ups to get the first calibration
 - [ ] GPS distance: turn it on, grant location, check a drive's gps_km in the CSV export
 - [ ] VCDS-only drive: follow Settings → VCDS calibration → "How to log in VCDS" (or `docs/vcds-logging.md`), import, Apply; send the CSV if the import complains
-- [ ] Auto-start: choose the car Bluetooth in Settings, confirm the system dialog, allow notifications; check a drive starts on its own with the phone in your pocket
+- [x] Auto-start: works (2026-11-02). Car Bluetooth XFW-BT → live in ~6 s on the saved protocol. Found on the way: the clone prints `BUS INIT: . . .4100…` on one line, which broke every saved-protocol connect (fixed, replay tests in `core/src/test/resources/sessions/`). ECU supports 01 04 05 0B 0C 0D 0F 10 11 1C 1D 20 21 24 40 4F (MAF and MAP both there for the VCDS model)
 - [ ] Battery → Allow; if Android still kills logging, try the root fallback button
 - [ ] Notification shows live L/100km; Stop action works
 - [ ] Fuel stop with the radio on: notification should say "Engine off. Waiting for it to start…" and a new drive should start when the engine does
