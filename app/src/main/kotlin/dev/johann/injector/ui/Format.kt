@@ -7,7 +7,15 @@ import dev.johann.injector.data.EconomyUnit
 import java.util.Locale
 
 /** How a reading key is shown: label, unit, decimals. */
-data class Readout(val key: String, val label: String, val unit: String, val decimals: Int) {
+data class Readout(
+    val key: String,
+    val label: String,
+    val unit: String,
+    val decimals: Int,
+    /** Gauge scale. */
+    val min: Double = 0.0,
+    val max: Double = 100.0,
+) {
     fun format(value: Double): String = String.format(Locale.getDefault(), "%.${decimals}f", value)
 }
 
@@ -17,10 +25,19 @@ object Readouts {
     /** Dashboard order: fuel-model inputs first. */
     private val order = listOf("speed", "rpm", "load", "maf", "fuel_rate", "coolant", "battery", "iat", "map", "throttle")
 
+    /** Gauge scales for a 1.9 TDI. */
+    private val ranges = mapOf(
+        "rpm" to (0.0 to 5_000.0), "speed" to (0.0 to 200.0), "maf" to (0.0 to 120.0), "coolant" to (40.0 to 120.0),
+        "battery" to (11.0 to 15.0), "iat" to (-20.0 to 80.0), "map" to (90.0 to 250.0), "baro" to (80.0 to 110.0),
+        "fuel_rate" to (0.0 to 30.0), "oil" to (40.0 to 140.0), "ambient" to (-20.0 to 45.0), "ecu_voltage" to (11.0 to 15.0),
+        "rail" to (0.0 to 180_000.0), "runtime" to (0.0 to 3_600.0), "dist_clear" to (0.0 to 10_000.0),
+    )
+
     fun of(key: String): Readout {
-        if (key == PollItem.BATTERY.key) return Readout(key, "Battery", "V", 1)
-        val pid = Pids.byKey[key] ?: return Readout(key, key, "", 1)
-        return Readout(key, pid.label, pid.unit, decimalsByUnit[pid.unit] ?: 0)
+        val (min, max) = ranges[key] ?: (0.0 to 100.0)
+        if (key == PollItem.BATTERY.key) return Readout(key, "Battery", "V", 1, min, max)
+        val pid = Pids.byKey[key] ?: return Readout(key, key, "", 1, min, max)
+        return Readout(key, pid.label, pid.unit, decimalsByUnit[pid.unit] ?: 0, min, max)
     }
 
     fun sorted(keys: Collection<String>): List<String> =

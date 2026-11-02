@@ -18,6 +18,7 @@ import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
+import dev.johann.injector.ui.dashboard.DashboardLayout
 import dev.johann.injector.ui.dashboard.DashboardScreen
 import dev.johann.injector.ui.theme.InjectorTheme
 import org.junit.Test
@@ -120,5 +121,20 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w412dp-h1900dp-xxhdpi")
     fun vcdsHowTo() = capture("vcds_howto") {
         VcdsHowToScreen(onClose = {})
+    }
+
+    @Test fun dashboardTileStyles() = capture("dashboard_tile_styles") {
+        DashboardScreen(
+            FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, 5.3, {}, {}, {},
+            tiles = DashboardLayout.parse("rpm:GAUGE,speed:GAUGE,load:NUMBER,maf:GRAPH,coolant:GAUGE,battery:NUMBER,iat:GRAPH"),
+        )
+    }
+
+    @Test fun dashboardEditing() = capture("dashboard_editing") {
+        DashboardScreen(
+            FakeData.live, FakeData.latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, 5.3, {}, {}, {},
+            tiles = DashboardLayout.parse("rpm:GAUGE,speed:NUMBER,load:GRAPH,maf:GRAPH,coolant:GAUGE:hidden,battery:NUMBER:hidden"),
+            editing = true,
+        )
     }
 }

@@ -41,7 +41,8 @@ class ConnectionManagerTest {
     @Test fun `demo session logs a drive with raw samples`() = runBlocking {
         val settings = SettingsRepository(context)
         settings.update { it.copy(kind = TransportKind.DEMO, savedProtocol = null) }
-        val manager = ConnectionManager(context, settings, db.drives(), scope)
+        // A few seconds of demo driving is far below the short-drive cut-off; keep it here.
+        val manager = ConnectionManager(context, settings, db.drives(), scope, minDriveKm = 0.0)
 
         manager.connect()
         withTimeout(10_000) { manager.state.first { it is SessionState.Live } }
@@ -89,5 +90,19 @@ class ConnectionManagerTest {
         assertTrue(cleared.report.stored.isEmpty())
         assertEquals(false, cleared.report.milOn)
         manager.disconnect()
+    }
+
+    @Test fun `short brief drives are discarded with their samples`() = runBlocking {
+        val settings = SettingsRepository(context)
+        settings.update { it.copy(kind = TransportKind.DEMO) }
+        val manager = ConnectionManager(context, settings, db.drives(), scope)
+        manager.connect()
+        withTimeout(10_000) { manager.state.first { it is SessionState.Live } }
+        delay(1_500)
+        manager.disconnect()
+        withTimeout(5_000) { manager.state.first { it !is SessionState.Live } }
+        delay(300)
+        assertTrue("drive discarded", db.drives().drives().isEmpty())
+        assertEquals(0, db.query("SELECT COUNT(*) FROM samples", null).use { it.moveToFirst(); it.getInt(0) })
     }
 }

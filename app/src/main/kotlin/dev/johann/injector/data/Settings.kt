@@ -56,6 +56,8 @@ data class AppSettings(
     val useVcds: Boolean = false,
     /** PIDs the ECU answered on the last connect; tells the VCDS fit which signals it may use. */
     val obdPids: Set<Int>? = null,
+    /** Dashboard tile order/style/visibility, see DashboardLayout. Null = defaults. */
+    val dashboardLayout: String? = null,
 ) {
     val fuelParams: FuelModelParams
         get() = FuelModelParams(
@@ -96,6 +98,7 @@ class SettingsRepository(context: Context) {
         val vcdsModelInfo = stringPreferencesKey("vcds_model_info")
         val useVcds = booleanPreferencesKey("use_vcds")
         val obdPids = stringPreferencesKey("obd_pids")
+        val dashboard = stringPreferencesKey("dashboard_layout")
     }
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
@@ -127,6 +130,7 @@ class SettingsRepository(context: Context) {
             p.setOrRemove(Keys.vcdsModelInfo, new.vcdsModelInfo)
             p[Keys.useVcds] = new.useVcds
             p.setOrRemove(Keys.obdPids, new.obdPids?.sorted()?.joinToString(","))
+            p.setOrRemove(Keys.dashboard, new.dashboardLayout)
         }
     }
 
@@ -155,6 +159,7 @@ class SettingsRepository(context: Context) {
             vcdsModelInfo = this[Keys.vcdsModelInfo],
             useVcds = this[Keys.useVcds] ?: defaults.useVcds,
             obdPids = this[Keys.obdPids]?.split(",")?.mapNotNull { it.toIntOrNull() }?.toSet(),
+            dashboardLayout = this[Keys.dashboard],
         )
     }
 

@@ -21,11 +21,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -51,7 +54,12 @@ import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.AutoStartUi
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
+import dev.johann.injector.core.obd.Pids
+import dev.johann.injector.core.poll.PollItem
+import dev.johann.injector.ui.Readouts
+import dev.johann.injector.ui.dashboard.DashboardLayout
 import dev.johann.injector.ui.dashboard.DashboardScreen
+import dev.johann.injector.ui.dashboard.availableKeys
 import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.theme.InjectorTheme
@@ -89,6 +97,13 @@ private fun InjectorRoot(container: AppContainer) {
     val fillUps by container.fillUps.overview.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var drivingMode by rememberSaveable { mutableStateOf(false) }
+    var editingTiles by rememberSaveable { mutableStateOf(false) }
+    val savedTiles = DashboardLayout.parse(settings.dashboardLayout)
+    // Parked: fall back to the PIDs seen on the last connect, so tiles can be arranged offline.
+    val available = availableKeys(stats, latest).ifEmpty {
+        settings.obdPids?.let { pids -> Pids.all.filter { it.code in pids }.map { it.key } + PollItem.BATTERY.key }.orEmpty()
+    }
+    val tiles = DashboardLayout.resolve(savedTiles, available, Readouts::sorted)
 
     val context = LocalContext.current
     var hasBtPermission by remember {
@@ -195,7 +210,18 @@ private fun InjectorRoot(container: AppContainer) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(listOf("Injector", "Fill-ups", "Codes", "Settings")[tab]) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(if (tab == 0 && editingTiles) "Edit tiles" else listOf("Injector", "Fill-ups", "Codes", "Settings")[tab]) },
+                actions = {
+                    if (tab == 0 && tiles.isNotEmpty()) {
+                        IconButton(onClick = { editingTiles = !editingTiles }) {
+                            Icon(if (editingTiles) Icons.Default.Check else Icons.Default.Edit, contentDescription = if (editingTiles) "Done" else "Edit tiles")
+                        }
+                    }
+                },
+            )
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Speed, null) }, label = { Text("Dashboard") })
@@ -214,6 +240,15 @@ private fun InjectorRoot(container: AppContainer) {
                 onDisconnect = live::disconnect,
                 onDrivingMode = { drivingMode = true },
                 modifier = modifier,
+                tiles = tiles,
+                editing = editingTiles,
+                onTilesChange = { updated ->
+                    scope.launch {
+                        container.settings.update { s ->
+                            s.copy(dashboardLayout = DashboardLayout.serialize(DashboardLayout.merge(DashboardLayout.parse(s.dashboardLayout), updated)))
+                        }
+                    }
+                },
             )
             1 -> FillUpsScreen(
                 fillUps, settings.economyUnit,

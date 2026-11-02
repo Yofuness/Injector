@@ -49,6 +49,9 @@ class ConnectionManager(
     private val settings: SettingsRepository,
     private val dao: DriveDao,
     private val scope: CoroutineScope,
+    /** Shorter and briefer than both of these and the drive is discarded (code scans, false starts). */
+    private val minDriveKm: Double = 0.5,
+    private val minDriveMillis: Long = 5 * 60_000L,
 ) : LiveDataSource {
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     override val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -143,8 +146,9 @@ class ConnectionManager(
                 onSetup = { setup ->
                     settings.update { it.copy(savedProtocol = setup.protocol, obdPids = setup.supportedPids) }
                     gps?.let { withContext(Dispatchers.Main) { it.start() } }
+                    buffer.startedAt = System.currentTimeMillis()
                     buffer.driveId = dao.insertDrive(
-                        DriveEntity(startedAt = System.currentTimeMillis(), transport = transport.description, protocol = setup.protocol),
+                        DriveEntity(startedAt = buffer.startedAt, transport = transport.description, protocol = setup.protocol),
                     )
                 },
                 onSample = { sample ->
@@ -181,8 +185,15 @@ class ConnectionManager(
                 gps?.let { withContext(Dispatchers.Main) { it.stop() } }
                 buffer.driveId?.let {
                     val f = _fuel.value
+                    val endedAt = System.currentTimeMillis()
+                    // Duration matters too: on an ECU without the speed PID every drive reads 0 km.
+                    if ((f?.rawTripKm ?: 0.0) < minDriveKm && endedAt - buffer.startedAt < minDriveMillis) {
+                        dao.deleteDrive(it)
+                        Log.i(TAG, "Discarded a %.2f km drive".format(f?.rawTripKm ?: 0.0))
+                        return@let
+                    }
                     dao.endDrive(
-                        it, System.currentTimeMillis(), endReason(session.state.value),
+                        it, endedAt, endReason(session.state.value),
                         fuelLiters = f?.tripLiters, distanceKm = f?.rawTripKm,
                         correction = config.fuelCorrection, gpsKm = gps?.km,
                         loadLiters = f?.rawLoadLiters, vcdsLiters = f?.rawVcdsLiters,
@@ -220,6 +231,7 @@ class ConnectionManager(
     /** Batches sample inserts; the poll loop produces ~10 per second. */
     private class SampleBuffer(private val dao: DriveDao) {
         var driveId: Long? = null
+        var startedAt = 0L
         private val mutex = Mutex()
         private val pending = mutableListOf<SampleEntity>()
 

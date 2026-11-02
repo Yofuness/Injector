@@ -149,10 +149,10 @@ Not started. Ranked within each group.
 - [ ] Database growth: est_* rows are written on every fast sample (~8–10 MB/hour, ~3 GB/year at an hour a day). Store estimates at 1 Hz; they can be recomputed from raw anyway (~20 min)
 - [ ] Fill-ups: date/time field and edit. A fill-up logged later is stamped "now", which can land after the next drive started and break that tank (~45 min)
 - [ ] Session recorder: flush every few seconds; a killed process loses the buffered tail (~5 min)
-- [ ] Don't save drives under ~0.5 km (engine-off code scans create 0 km drives) (~10 min)
+- [x] Short drives discarded: under 0.5 km **and** under 5 min (so an ECU without the speed PID still keeps real drives); samples go with them
 
 **From the original plan, not built**
-- [ ] Rearrangeable dashboard tiles with gauge / number / graph styles (~2 h)
+- [x] Rearrangeable dashboard tiles: pencil in the top bar → arrows move, style button cycles number / gauge / graph, eye hides (hidden tiles listed below, tap to show). Saved per key in settings, keys the car lacks are kept for later; tiles show offline once the ECU's PIDs are known. Fuel tile stays pinned at the top
 - [ ] Vico charts and a history view of past drives and tanks (~1–2 h)
 
 **Nice to have**

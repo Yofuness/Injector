@@ -72,6 +72,10 @@ interface DriveDao {
     @Insert
     suspend fun insertDrive(drive: DriveEntity): Long
 
+    /** Samples go with it (foreign key cascade). */
+    @Query("DELETE FROM drives WHERE id = :id")
+    suspend fun deleteDrive(id: Long)
+
     @Query(
         "UPDATE drives SET endedAt = :endedAt, endReason = :reason, fuelLiters = :fuelLiters, " +
             "distanceKm = :distanceKm, fuelCorrection = :correction, gpsKm = :gpsKm, " +
