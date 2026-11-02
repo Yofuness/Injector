@@ -66,6 +66,7 @@ fun ConnectionScreen(
     onRequestLocationPermission: (onResult: (Boolean) -> Unit) -> Unit = { it(true) },
     onExport: () -> Unit = {},
     autoStart: AutoStartUi = AutoStartUi(),
+    onImportVcds: () -> Unit = {},
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -96,6 +97,21 @@ fun ConnectionScreen(
 
         HorizontalDivider()
         FuelSection(settings, onSettingsChange)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("VCDS calibration", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (settings.vcdsCalibratedAt == 0L) {
+                        "Optional: log injection quantity + RPM in VCDS while the app logs the same drive (Y-splitter), then import the CSV"
+                    } else {
+                        "Calibrated " + java.text.DateFormat.getDateInstance().format(java.util.Date(settings.vcdsCalibratedAt)) +
+                            if (settings.mafCoef != null) " (load + air flow blend)" else " (load × RPM)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            TextButton(onClick = onImportVcds) { Text("Import") }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("GPS distance", style = MaterialTheme.typography.titleSmall)

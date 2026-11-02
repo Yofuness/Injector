@@ -16,7 +16,7 @@ ABS/airbag/comfort need VW protocols (VCDS territory).
 | 2 | Code scan and clear | **Done (JVM-tested; untested on car)** |
 | 3 | Base fuel estimate + driving mode | **Done (JVM-tested; model uncalibrated until real drives)** |
 | 4 | Fill-up log + learning | **Done (JVM-tested; GPS untested on phone)** |
-| 5 | VCDS calibration import (CSV) | Next (blocked on a sample VCDS log) |
+| 5 | VCDS calibration import (CSV) | **Done (synthetic logs; real VCDS log format unverified)** |
 
 Each phase is usable on its own.
 
@@ -79,10 +79,13 @@ Each phase is usable on its own.
 - Room v3 (auto-migration 2→3); migration test covers v1→v3
 - Tests: 51 core, 22 app (incl. repository relearn/undo, exporter, fill-up screenshots)
 
-### Phase 5 — VCDS calibration
+### Phase 5 — VCDS calibration — done
 
-- Import VCDS CSV (injection quantity mg/stroke + RPM) logged at the same time via an OBD Y-splitter
-- Fit load → fuel; once available, fit a weighted MAF + load blend
+- Settings → VCDS calibration → Import: pick the VCDS CSV (log RPM + injected quantity mg/H while the app logs the same drive through a Y-splitter)
+- `core/vcds/VcdsLogParser`: lenient; start time from the first line, columns found by name/unit (Engine Speed or /min; mg/H or "quantity", preferred over "Injection Start"), time from the group's STAMP column
+- `VcdsCalibration`: finds the phone/laptop clock offset by correlating RPM traces (±2 min, 250 ms steps, needs r ≥ 0.8), converts mg/stroke to L/h (4 cyl, 2 injections/rev), fits load×RPM scale through the origin and a two-weight load + MAF blend; blend used only if ≥10 % and ≥0.1 L/h better
+- Result dialog (points, clock offset, fit quality, which model) → Apply sets the base model, resets the fill-up correction to 1.0, and only tanks after that date train it again
+- Tests: parser, offset + scale recovery, unrelated-drive refusal, blend choice, importer end-to-end with Room
 
 ## Needs Johann
 
@@ -95,7 +98,7 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - [ ] Code scan on the real ECU: K-line mode 03 format, freeze frame support; clear with ignition on / engine off
 - [ ] Two full fill-ups to get the first calibration
 - [ ] GPS distance: turn it on, grant location, check a drive's gps_km in the CSV export
-- [ ] VCDS log sample (CSV) with injection quantity + RPM for phase 5
+- [ ] VCDS import with a real log: if it says "no columns found", send the CSV so the parser can be matched to your VCDS version
 - [ ] Auto-start: choose the car Bluetooth in Settings, confirm the system dialog, allow notifications; check a drive starts on its own with the phone in your pocket
 - [ ] Battery → Allow; if Android still kills logging, try the root fallback button
 - [ ] Notification shows live L/100km; Stop action works

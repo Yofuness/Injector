@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johann.injector.background.CarAssociation
 import dev.johann.injector.background.DriveService
 import dev.johann.injector.background.RootAllowlist
+import dev.johann.injector.core.vcds.VcdsCalibrationResult
 import dev.johann.injector.data.AppSettings
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.AutoStartUi
@@ -55,6 +56,7 @@ import dev.johann.injector.ui.dashboard.DashboardScreen
 import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.theme.InjectorTheme
+import dev.johann.injector.ui.vcds.VcdsResultDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,6 +148,30 @@ private fun InjectorRoot(container: AppContainer) {
             }
         },
     )
+    var vcdsResult by remember { mutableStateOf<VcdsCalibrationResult?>(null) }
+    val vcdsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.ISO_8859_1) }
+                    container.vcds.analyse(text)
+                }
+            }
+            outcome.onSuccess { vcdsResult = it }
+                .onFailure { Toast.makeText(context, it.message ?: "Couldn't read the log", Toast.LENGTH_LONG).show() }
+        }
+    }
+    vcdsResult?.let { result ->
+        VcdsResultDialog(
+            result,
+            onApply = {
+                vcdsResult = null
+                scope.launch { container.vcds.apply(result) }
+            },
+            onDismiss = { vcdsResult = null },
+        )
+    }
     val tankLPer100Km = fillUps.currentTankStart?.let {
         val liters = fillUps.currentTankLiters + (fuel?.tripLiters ?: 0.0)
         val km = fillUps.currentTankKm + (fuel?.tripKm ?: 0.0)
@@ -195,6 +221,8 @@ private fun InjectorRoot(container: AppContainer) {
                 modifier = modifier,
                 onExport = { exportLauncher.launch("injector-export.zip") },
                 autoStart = autoStart,
+                // VCDS writes CSV in Windows-1252; mime types from file managers vary, so accept anything.
+                onImportVcds = { vcdsLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
                 onRequestLocationPermission = { callback ->
                     onLocationResult = callback
                     locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))

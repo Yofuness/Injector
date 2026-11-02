@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.johann.injector.core.fuel.FuelModelParams
@@ -42,9 +43,19 @@ data class AppSettings(
     /** The car's Bluetooth audio board, associated via CompanionDeviceManager. Its presence starts a drive. */
     val carAddress: String? = null,
     val carName: String? = null,
+    /** Base model from a VCDS injection-quantity fit; defaults until one is applied. */
+    val loadRpmScale: Double = FuelModelParams.DEFAULT_LOAD_RPM_SCALE,
+    val mafCoef: Double? = null,
+    /** When the VCDS fit was applied; only tanks after this train the fill-up correction. 0 = never. */
+    val vcdsCalibratedAt: Long = 0,
 ) {
     val fuelParams: FuelModelParams
-        get() = FuelModelParams(correction = fuelCorrection, preferMaf = loadVerdict == LoadVerdict.BROKEN)
+        get() = FuelModelParams(
+            loadRpmScale = loadRpmScale,
+            correction = fuelCorrection,
+            preferMaf = loadVerdict == LoadVerdict.BROKEN,
+            mafCoef = mafCoef,
+        )
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
@@ -68,6 +79,9 @@ class SettingsRepository(context: Context) {
         val odoFactor = doublePreferencesKey("odometer_factor")
         val carAddress = stringPreferencesKey("car_address")
         val carName = stringPreferencesKey("car_name")
+        val loadRpmScale = doublePreferencesKey("load_rpm_scale")
+        val mafCoef = doublePreferencesKey("maf_coef")
+        val vcdsAt = longPreferencesKey("vcds_calibrated_at")
     }
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
@@ -92,6 +106,9 @@ class SettingsRepository(context: Context) {
             p[Keys.odoFactor] = new.odometerFactor
             p.setOrRemove(Keys.carAddress, new.carAddress)
             p.setOrRemove(Keys.carName, new.carName)
+            p[Keys.loadRpmScale] = new.loadRpmScale
+            p.setOrRemove(Keys.mafCoef, new.mafCoef)
+            p[Keys.vcdsAt] = new.vcdsCalibratedAt
         }
     }
 
@@ -113,6 +130,9 @@ class SettingsRepository(context: Context) {
             odometerFactor = this[Keys.odoFactor] ?: defaults.odometerFactor,
             carAddress = this[Keys.carAddress],
             carName = this[Keys.carName],
+            loadRpmScale = this[Keys.loadRpmScale] ?: defaults.loadRpmScale,
+            mafCoef = this[Keys.mafCoef],
+            vcdsCalibratedAt = this[Keys.vcdsAt] ?: defaults.vcdsCalibratedAt,
         )
     }
 

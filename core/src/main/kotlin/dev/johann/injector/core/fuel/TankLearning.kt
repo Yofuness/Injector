@@ -109,9 +109,11 @@ object TankLearning {
     /**
      * Correction factor for the estimate: the first usable tank sets it outright, later ones
      * blend in as a rolling average weighted towards recent tanks. Null until a tank is usable.
+     * Tanks that started before [sinceMillis] (the last VCDS calibration) are ignored.
      */
-    fun correction(tanks: List<Tank>, factors: DistanceFactors = DistanceFactors()): Double? {
-        val ratios = tanks.mapNotNull { ratio(it, factors) }
+    fun correction(tanks: List<Tank>, factors: DistanceFactors = DistanceFactors(), sinceMillis: Long = 0): Double? {
+        // A VCDS calibration replaces the base model; tanks driven on the old one no longer apply.
+        val ratios = tanks.filter { it.startMillis >= sinceMillis }.mapNotNull { ratio(it, factors) }
         if (ratios.isEmpty()) return null
         var weightSum = 0.0
         var sum = 0.0

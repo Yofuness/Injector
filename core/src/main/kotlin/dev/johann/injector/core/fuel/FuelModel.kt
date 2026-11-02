@@ -22,6 +22,8 @@ data class FuelModelParams(
     val nominalAfr: Double = 22.0,
     /** Use MAF as the main estimate (set when load fails its sanity check). */
     val preferMaf: Boolean = false,
+    /** L/h per g/s of MAF added to the load term, when a VCDS fit found the blend clearly better. */
+    val mafCoef: Double? = null,
 ) {
     companion object {
         const val DEFAULT_LOAD_RPM_SCALE = 0.0062
@@ -43,7 +45,7 @@ object FuelModel {
     fun estimate(load: Double?, rpm: Double?, maf: Double?, p: FuelModelParams): FuelEstimate {
         val fuelCut = load != null && rpm != null && load <= p.overrunLoadPercent && rpm >= p.overrunMinRpm
         val loadBased = if (load != null && rpm != null) {
-            if (fuelCut) 0.0 else p.loadRpmScale * (load / 100) * rpm
+            if (fuelCut) 0.0 else p.loadRpmScale * (load / 100) * rpm + (p.mafCoef?.let { c -> maf?.let { c * it } } ?: 0.0)
         } else {
             null
         }

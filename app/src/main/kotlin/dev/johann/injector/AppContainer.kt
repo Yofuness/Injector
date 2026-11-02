@@ -6,6 +6,7 @@ import dev.johann.injector.codes.CodesController
 import dev.johann.injector.data.InjectorDatabase
 import dev.johann.injector.export.CsvExporter
 import dev.johann.injector.fillups.FillUpRepository
+import dev.johann.injector.vcds.VcdsImporter
 import dev.johann.injector.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,4 +21,5 @@ class AppContainer(context: Context) {
     val codes = CodesController(connection::liveSession, scope)
     val fillUps = FillUpRepository(database.fillUps(), database.drives(), settings, scope)
     val exporter = CsvExporter(database)
+    val vcds = VcdsImporter(database.drives(), settings, fillUps)
 }

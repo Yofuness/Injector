@@ -5,6 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.johann.injector.codes.CodesState
+import dev.johann.injector.core.vcds.FitQuality
+import dev.johann.injector.core.vcds.VcdsCalibrationResult
+import dev.johann.injector.ui.vcds.VcdsResultDialog
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.codes.CodesScreen
@@ -32,6 +35,24 @@ class DialogScreenshotTest {
             }
         }
         captureScreenRoboImage("src/test/screenshots/codes_clear_dialog.png")
+    }
+
+    @Test fun vcdsResultDialog() {
+        compose.setContent {
+            InjectorTheme(dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    VcdsResultDialog(
+                        VcdsCalibrationResult(
+                            points = 1_412, clockOffsetMillis = 7_250, rpmCorrelation = 0.97,
+                            loadRpmScale = 0.00671, loadOnly = FitQuality(0.42, 0.93),
+                            blendLoadCoef = 0.0051, blendMafCoef = 0.021, blend = FitQuality(0.31, 0.96),
+                        ),
+                        onApply = {}, onDismiss = {},
+                    )
+                }
+            }
+        }
+        captureScreenRoboImage("src/test/screenshots/vcds_result_dialog.png")
     }
 }
 

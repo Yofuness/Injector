@@ -81,6 +81,9 @@ interface DriveDao {
     @Insert
     suspend fun insertSamples(samples: List<SampleEntity>)
 
+    @Query("SELECT * FROM samples WHERE atMillis BETWEEN :from AND :to AND `key` IN (:keys) ORDER BY atMillis")
+    suspend fun samplesBetween(from: Long, to: Long, keys: List<String>): List<SampleEntity>
+
     /** Keyset paging for export: samples can run to millions of rows. */
     @Query("SELECT * FROM samples WHERE id > :afterId ORDER BY id LIMIT :limit")
     suspend fun samplesAfter(afterId: Long, limit: Int): List<SampleEntity>
