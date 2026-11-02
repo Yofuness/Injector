@@ -113,7 +113,7 @@ tools read, then runs that model on OBD readings during normal drives.
 
 Things that can't be verified without the car, the clone or the phone. Everything else is built and JVM-tested.
 
-- [ ] Pair the clone and connect over Bluetooth (PIN 1234/0000); check init log in Settings → Debug. If it won't connect, say so: the app tries secure SPP, insecure SPP, then channel 1
+- [x] Pair the clone and connect over Bluetooth: works (2026-11-02, after the BLUETOOTH_SCAN fix). First 3-min town drive read 6.9 L/100km, plausible for this car
 - [ ] First drive with "Record raw sessions" on → send the session log from `files/sessions/` so it becomes replay tests
 - [ ] Real refresh rate on K-line (Settings → Debug table); `ATST` tuning if slow (send the session log)
 - [ ] Load sanity verdict after first drive (Settings → "Estimate based on")
