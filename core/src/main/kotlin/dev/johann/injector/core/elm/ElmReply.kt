@@ -28,15 +28,26 @@ sealed interface ElmReply {
             "<DATA ERROR", "FB ERROR", "LV RESET", "ACT ALERT", "ERR", "RX ERROR", "LP ALERT",
         )
 
+        /**
+         * Progress text the adapter prints before the answer. Some clones put the answer on the
+         * same line, without a line break or "OK": `BUS INIT: . . .4100983B8019` (Johann's
+         * clone, K-line). Keep whatever follows; leave `BUS INIT: ...ERROR` for the error check.
+         */
+        private val CHATTER = Regex("""^(SEARCHING\.*|BUS INIT:?[ .]*(OK)?)\s*""")
+
+        private fun stripChatter(line: String): String {
+            if (line.endsWith("ERROR")) return line
+            val m = CHATTER.find(line) ?: return line
+            return line.substring(m.range.last + 1).trim()
+        }
+
         fun parse(command: String, raw: String): ElmReply {
             val normalizedCommand = command.replace(" ", "").uppercase()
             val lines = raw.replace("\u0000", "")
                 .split('\r', '\n')
-                .map { it.trim() }
+                .map { stripChatter(it.trim()) }
                 .filter { it.isNotEmpty() }
                 .filterNot { it.replace(" ", "").uppercase() == normalizedCommand } // echo left on
-                .filterNot { it.startsWith("SEARCHING") }
-                .filterNot { it.startsWith("BUS INIT") && it.endsWith("OK") }
 
             lines.firstOrNull { it == "?" }?.let { return Unsupported(raw) }
             if (lines.any { it == "NO DATA" }) return NoData(raw)
