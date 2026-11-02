@@ -156,7 +156,7 @@ Not started. Ranked within each group.
 - [ ] Vico charts and a history view of past drives and tanks (~1–2 h)
 
 **Nice to have**
-- [ ] Real app icon (~15 min)
+- [x] App icon: PD unit injector (spring, body, side solenoid + connector, nozzle), white on #00658E, adaptive with a monochrome layer for themed icons; same art as the drive notification's status-bar icon. Sources and options in `docs/icon/`
 - [ ] "Check again" for the engine-load sanity verdict (~10 min)
 - [ ] Weekly auto-export to a chosen folder (~30 min)
 

@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.johann.injector.InjectorApp
 import dev.johann.injector.MainActivity
+import dev.johann.injector.R
 import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.ui.Economy
 import kotlinx.coroutines.CoroutineScope
@@ -154,7 +155,7 @@ class DriveService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, intent(this, ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_injector)
             .setContentTitle("Injector · logging drive")
             .setContentText(text)
             .setSubText(tripAvg?.let { "trip avg $it" })
