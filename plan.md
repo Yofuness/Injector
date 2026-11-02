@@ -96,14 +96,21 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - [ ] Two full fill-ups to get the first calibration
 - [ ] GPS distance: turn it on, grant location, check a drive's gps_km in the CSV export
 - [ ] VCDS log sample (CSV) with injection quantity + RPM for phase 5
+- [ ] Auto-start: choose the car Bluetooth in Settings, confirm the system dialog, allow notifications; check a drive starts on its own with the phone in your pocket
+- [ ] Battery → Allow; if Android still kills logging, try the root fallback button
+- [ ] Notification shows live L/100km; Stop action works
 
-## Background tracking & auto-connect (after phase 3)
+## Background tracking & auto-connect — done (untested on phone)
 
-- Trigger: phone connects to the car's Bluetooth audio board
-- Primary: CompanionDeviceManager presence callbacks → `connectedDevice` foreground service; battery optimisation Unrestricted
-- Root fallback: `su` to add device-idle allowlist + appops
-- Trip ends on car Bluetooth disconnect or ~30 s ECU silence (latter implemented)
-- Watch out: clone left plugged in drains the battery while parked
+- Settings → Start automatically: pick the car's Bluetooth from bonded devices → CompanionDeviceManager association (system confirm dialog) → presence observing
+- `CarPresenceService` (CompanionDeviceService): car appears → `DriveService` with ACTION_CAR_PRESENT; car gone → ACTION_CAR_GONE (only if running)
+- `DriveService`: `connectedDevice` foreground service (+ `location` type when permission granted), persistent notification with live L/100km and trip, Stop action; retries a failed connect up to 8× (~3 min) while the car is present, since the radio comes up before the ECU; stops itself when the session ends
+- Dashboard Connect also goes through the service, so manual drives survive screen-off
+- Battery optimisation status + "Allow" (system dialog); root fallback button (`su`: deviceidle whitelist + appops RUN_ANY_IN_BACKGROUND)
+- Trip ends on car Bluetooth gone or 30 s ECU silence
+- Tests: Robolectric service test (car present → live in foreground → car gone → stopped), retry spacing, root commands
+- Known gap: if the radio stays on with the engine off and the ECU goes quiet, the drive ends and won't restart until the car Bluetooth reconnects
+- Watch out: a clone left plugged in drains the battery while parked
 
 ## Decisions
 

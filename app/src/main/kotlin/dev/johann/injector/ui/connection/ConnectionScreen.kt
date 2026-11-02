@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -23,6 +24,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -39,6 +44,15 @@ import dev.johann.injector.ui.Readouts
 
 data class BondedDevice(val name: String, val address: String)
 
+/** Background auto-start controls; the callbacks need an Activity, so MainActivity supplies them. */
+data class AutoStartUi(
+    val batteryUnrestricted: Boolean = false,
+    val onPickCar: (BondedDevice) -> Unit = {},
+    val onForgetCar: () -> Unit = {},
+    val onBatteryUnrestricted: () -> Unit = {},
+    val onRootAllowlist: () -> Unit = {},
+)
+
 @Composable
 fun ConnectionScreen(
     settings: AppSettings,
@@ -51,6 +65,7 @@ fun ConnectionScreen(
     /** Asks for location permission; the callback says whether it was granted. */
     onRequestLocationPermission: (onResult: (Boolean) -> Unit) -> Unit = { it(true) },
     onExport: () -> Unit = {},
+    autoStart: AutoStartUi = AutoStartUi(),
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -75,6 +90,9 @@ fun ConnectionScreen(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+
+        HorizontalDivider()
+        AutoStartSection(settings, bondedDevices, autoStart, onRequestBluetoothPermission)
 
         HorizontalDivider()
         FuelSection(settings, onSettingsChange)
@@ -176,6 +194,61 @@ private fun TcpSection(settings: AppSettings, onSettingsChange: ((AppSettings) -
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun AutoStartSection(
+    settings: AppSettings,
+    devices: List<BondedDevice>?,
+    ui: AutoStartUi,
+    onRequestBluetoothPermission: () -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    Text("Start automatically", style = MaterialTheme.typography.titleSmall)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(settings.carName?.let { "Car Bluetooth: $it" } ?: "Car Bluetooth: not set", style = MaterialTheme.typography.bodyMedium)
+            Text("When the phone connects to it, a drive starts logging in the background.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (settings.carAddress == null) {
+            TextButton(onClick = { if (devices == null) onRequestBluetoothPermission() else picking = true }) { Text("Choose") }
+        } else {
+            TextButton(onClick = ui.onForgetCar) { Text("Forget") }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (ui.batteryUnrestricted) "Battery: unrestricted" else "Battery: optimised (Android may stop logging)",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (!ui.batteryUnrestricted) TextButton(onClick = ui.onBatteryUnrestricted) { Text("Allow") }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Still being stopped? Root fallback", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = ui.onRootAllowlist) { Text("Apply") }
+    }
+
+    if (picking && devices != null) {
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text("Which is the car?") },
+            text = {
+                Column {
+                    Text("Pick the car's Bluetooth (the stereo), not the OBD adapter.", style = MaterialTheme.typography.bodySmall)
+                    devices.filter { it.address != settings.bluetoothAddress }.forEach { device ->
+                        ListItem(
+                            headlineContent = { Text(device.name) },
+                            supportingContent = { Text(device.address, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.clickable { picking = false; ui.onPickCar(device) },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
         )
     }
 }

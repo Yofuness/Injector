@@ -86,10 +86,10 @@ class ScreenshotTest {
         DrivingModeScreen(FakeData.fuel.copy(instantLPer100Km = null, instantLPerHour = 0.8), null, EconomyUnit.L_PER_100KM, onClose = {})
     }
 
-    @Test @Config(qualifiers = "w412dp-h1400dp-xxhdpi")
+    @Test @Config(qualifiers = "w412dp-h1700dp-xxhdpi")
     fun settingsDemo() = capture("settings_demo") {
         ConnectionScreen(
-            settings = AppSettings(kind = TransportKind.DEMO, loadVerdict = LoadVerdict.OK, fuelCorrection = 1.042),
+            settings = AppSettings(kind = TransportKind.DEMO, loadVerdict = LoadVerdict.OK, fuelCorrection = 1.042, carName = "MDI BT", carAddress = "41:42:43:44:45:46"),
             bondedDevices = emptyList(),
             state = SessionState.Idle,
             stats = emptyList(),

@@ -39,6 +39,9 @@ data class AppSettings(
     val useGps: Boolean = false,
     val speedPidFactor: Double = 1.0,
     val odometerFactor: Double = 1.0,
+    /** The car's Bluetooth audio board, associated via CompanionDeviceManager. Its presence starts a drive. */
+    val carAddress: String? = null,
+    val carName: String? = null,
 ) {
     val fuelParams: FuelModelParams
         get() = FuelModelParams(correction = fuelCorrection, preferMaf = loadVerdict == LoadVerdict.BROKEN)
@@ -63,6 +66,8 @@ class SettingsRepository(context: Context) {
         val useGps = booleanPreferencesKey("use_gps")
         val speedFactor = doublePreferencesKey("speed_pid_factor")
         val odoFactor = doublePreferencesKey("odometer_factor")
+        val carAddress = stringPreferencesKey("car_address")
+        val carName = stringPreferencesKey("car_name")
     }
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
@@ -85,6 +90,8 @@ class SettingsRepository(context: Context) {
             p[Keys.useGps] = new.useGps
             p[Keys.speedFactor] = new.speedPidFactor
             p[Keys.odoFactor] = new.odometerFactor
+            p.setOrRemove(Keys.carAddress, new.carAddress)
+            p.setOrRemove(Keys.carName, new.carName)
         }
     }
 
@@ -104,6 +111,8 @@ class SettingsRepository(context: Context) {
             useGps = this[Keys.useGps] ?: defaults.useGps,
             speedPidFactor = this[Keys.speedFactor] ?: defaults.speedPidFactor,
             odometerFactor = this[Keys.odoFactor] ?: defaults.odometerFactor,
+            carAddress = this[Keys.carAddress],
+            carName = this[Keys.carName],
         )
     }
 

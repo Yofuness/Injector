@@ -4,7 +4,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.result.IntentSenderRequest
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,8 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.johann.injector.background.CarAssociation
+import dev.johann.injector.background.DriveService
+import dev.johann.injector.background.RootAllowlist
 import dev.johann.injector.data.AppSettings
 import dev.johann.injector.ui.codes.CodesScreen
+import dev.johann.injector.ui.connection.AutoStartUi
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
 import dev.johann.injector.ui.dashboard.DashboardScreen
@@ -93,6 +104,48 @@ private fun InjectorRoot(container: AppContainer) {
             Toast.makeText(context, if (ok) "Exported" else "Export failed", Toast.LENGTH_SHORT).show()
         }
     }
+    val power = context.getSystemService(PowerManager::class.java)
+    var batteryUnrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    val batteryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        batteryUnrestricted = power.isIgnoringBatteryOptimizations(context.packageName)
+    }
+    var pendingCar by remember { mutableStateOf<BondedDevice?>(null) }
+    val associateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val car = pendingCar ?: return@rememberLauncherForActivityResult
+        pendingCar = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            CarAssociation.observe(context, car.address)
+            scope.launch { container.settings.update { it.copy(carAddress = car.address, carName = car.name) } }
+        }
+    }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val autoStart = AutoStartUi(
+        batteryUnrestricted = batteryUnrestricted,
+        onPickCar = { car ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            pendingCar = car
+            CarAssociation.request(
+                context, car.address,
+                onConfirm = { associateLauncher.launch(IntentSenderRequest.Builder(it).build()) },
+                onError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+            )
+        },
+        onForgetCar = {
+            settings.carAddress?.let { CarAssociation.forget(context, it) }
+            scope.launch { container.settings.update { it.copy(carAddress = null, carName = null) } }
+        },
+        onBatteryUnrestricted = {
+            @SuppressLint("BatteryLife") // personal app; staying alive during drives is the point
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+            batteryLauncher.launch(intent)
+        },
+        onRootAllowlist = {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { RootAllowlist.apply(context.packageName) }
+                Toast.makeText(context, result.fold({ "Root allowlist applied" }, { "Root: ${it.message}" }), Toast.LENGTH_LONG).show()
+            }
+        },
+    )
     val tankLPer100Km = fillUps.currentTankStart?.let {
         val liters = fillUps.currentTankLiters + (fuel?.tripLiters ?: 0.0)
         val km = fillUps.currentTankKm + (fuel?.tripKm ?: 0.0)
@@ -119,7 +172,8 @@ private fun InjectorRoot(container: AppContainer) {
         when (tab) {
             0 -> DashboardScreen(
                 state, latest, history, stats, fuel, settings.economyUnit, tankLPer100Km,
-                onConnect = live::connect,
+                // Through the service so the drive keeps logging with the screen off.
+                onConnect = { DriveService.start(context) },
                 onDisconnect = live::disconnect,
                 onDrivingMode = { drivingMode = true },
                 modifier = modifier,
@@ -140,6 +194,7 @@ private fun InjectorRoot(container: AppContainer) {
                 onRequestBluetoothPermission = { permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                 modifier = modifier,
                 onExport = { exportLauncher.launch("injector-export.zip") },
+                autoStart = autoStart,
                 onRequestLocationPermission = { callback ->
                     onLocationResult = callback
                     locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
