@@ -15,8 +15,8 @@ progress: `plan.md`.
   - `session/ObdSession` — connect → init → poll; exposes StateFlows
   - `sim/SimulatedEcuTransport` — fake TDI for Demo mode (K-line, codes, readiness)
   - `fuel/` — `FuelModel`, `FuelTracker`, `LoadSanityCheck`, `TankLearning`, `DistanceCalibration`, `GpsDistance`
-  - `vcds/` — `VcdsLogParser`, `VcdsCalibration` (clock alignment by RPM correlation, least-squares fit)
-- `app/` — `ConnectionManager` (owns the live session, writes raw samples to Room; `liveSession()` connects on demand), `codes/CodesController` (scan/clear state for the Codes tab), `fillups/FillUpRepository` (relearns correction + distance factors into settings), `background/` (CompanionDeviceService → `DriveService` foreground drive), `export/CsvExporter`, `vcds/VcdsImporter`, `BluetoothSppTransport`, `data/` (Room, DataStore settings), `ui/` (stateless screens taking plain data).
+  - `vcds/` — `VcdsLogParser` (one channel per field, timed by its group's STAMP), `VcdsCalibration` (Y-splitter path: clock alignment by RPM correlation), `VcdsModelFitter` + `VcdsModel` (VCDS-only path: injected quantity from air/boost/rpm, run on OBD units)
+- `app/` — `ConnectionManager` (owns the live session, writes raw samples to Room; `liveSession()` connects on demand), `codes/CodesController` (scan/clear state for the Codes tab), `fillups/FillUpRepository` (relearns correction + distance factors into settings), `background/` (CompanionDeviceService → `DriveService` foreground drive), `export/CsvExporter`, `vcds/VcdsImporter` (picks splitter vs VCDS-only path, backfills past drives), `BluetoothSppTransport`, `data/` (Room, DataStore settings), `ui/` (stateless screens taking plain data).
 - `tools/emulator.sh` — starts ELM327-emulator (venv in `tools/.venv`) on TCP 35000. `JETTA=1` runs `tools/jetta_emulator.py`: stored P0401+P0380, pending P0234, 50 ms reply delay (`ELM_DELAY`). Mode 04 clears codes until restart.
 
 ## Commands
@@ -26,6 +26,8 @@ progress: `plan.md`.
 - Screenshots: `./gradlew :app:recordRoborazziDebug` → `app/src/test/screenshots/*.png` (read the PNGs to review UI)
 - APK: `./gradlew :app:assembleDebug`
 - Install on phone: `adb -s <phone Tailscale IP>:39643 install -r app/build/outputs/apk/debug/app-debug.apk` (wireless; port changes between sessions, check `adb devices`)
+
+VCDS logging guide for Johann: `docs/vcds-logging.md`, mirrored in-app by `ui/vcds/VcdsHowTo.kt`. Keep both in step.
 
 ## Rules
 
