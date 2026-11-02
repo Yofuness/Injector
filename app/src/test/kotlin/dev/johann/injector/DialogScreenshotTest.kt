@@ -1,0 +1,34 @@
+package dev.johann.injector
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.johann.injector.codes.CodesState
+import dev.johann.injector.ui.codes.CodesScreen
+import dev.johann.injector.ui.theme.InjectorTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Dialogs live in their own window, so these capture the whole screen instead of one composable. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w412dp-h892dp-xxhdpi")
+class DialogScreenshotTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun codesClearDialog() {
+        compose.setContent {
+            InjectorTheme(dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    CodesScreen(CodesState.Result(FakeData.codesReport), {}, {}, showClearDialog = true)
+                }
+            }
+        }
+        captureScreenRoboImage("src/test/screenshots/codes_clear_dialog.png")
+    }
+}

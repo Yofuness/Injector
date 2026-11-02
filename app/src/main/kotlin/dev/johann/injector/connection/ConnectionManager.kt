@@ -1,0 +1,196 @@
+package dev.johann.injector.connection
+
+import android.content.Context
+import android.util.Log
+import dev.johann.injector.core.elm.SessionLog
+import dev.johann.injector.core.elm.SessionRecorder
+import dev.johann.injector.core.poll.PollStats
+import dev.johann.injector.core.poll.Sample
+import dev.johann.injector.core.session.ObdSession
+import dev.johann.injector.core.session.SessionState
+import dev.johann.injector.core.sim.SimulatedEcuTransport
+import dev.johann.injector.core.transport.TcpTransport
+import dev.johann.injector.core.transport.Transport
+import dev.johann.injector.data.ConnectionSettings
+import dev.johann.injector.data.DriveDao
+import dev.johann.injector.data.DriveEntity
+import dev.johann.injector.data.SampleEntity
+import dev.johann.injector.data.SettingsRepository
+import dev.johann.injector.data.TransportKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Owns the one live connection: builds the transport from settings, runs an [ObdSession],
+ * logs every raw sample to Room under a drive, and keeps short history for the dashboard.
+ */
+class ConnectionManager(
+    private val context: Context,
+    private val settings: SettingsRepository,
+    private val dao: DriveDao,
+    private val scope: CoroutineScope,
+) : LiveDataSource {
+    private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
+    override val state: StateFlow<SessionState> = _state.asStateFlow()
+
+    private val _latest = MutableStateFlow<Map<String, Sample>>(emptyMap())
+    override val latest: StateFlow<Map<String, Sample>> = _latest.asStateFlow()
+
+    private val _history = MutableStateFlow<Map<String, List<Sample>>>(emptyMap())
+    override val history: StateFlow<Map<String, List<Sample>>> = _history.asStateFlow()
+
+    private val _stats = MutableStateFlow<List<PollStats>>(emptyList())
+    override val stats: StateFlow<List<PollStats>> = _stats.asStateFlow()
+
+    private var job: Job? = null
+
+    @Volatile
+    private var session: ObdSession? = null
+
+    override fun connect() {
+        if (job?.isActive == true) return
+        // Set before launching so callers waiting on state never see the previous run's result.
+        _state.value = SessionState.Connecting("")
+        job = scope.launch { runSession(settings.current()) }
+    }
+
+    /** The live session, connecting first if needed. Throws with a user-facing message on failure. */
+    suspend fun liveSession(timeoutMillis: Long = 45_000): ObdSession {
+        connect()
+        val reached = withTimeoutOrNull(timeoutMillis) {
+            state.first { it is SessionState.Live || it is SessionState.Failed || it is SessionState.Ended }
+        }
+        return when (reached) {
+            is SessionState.Live -> session ?: error("Session ended")
+            is SessionState.Failed -> error(reached.message)
+            is SessionState.Ended -> error("The ECU stopped answering")
+            else -> error("Timed out connecting to the adapter")
+        }
+    }
+
+    override fun disconnect() {
+        job?.cancel()
+    }
+
+    private suspend fun runSession(config: ConnectionSettings) {
+        val transport = try {
+            transportFor(config)
+        } catch (e: IllegalStateException) {
+            _state.value = SessionState.Failed(e.message ?: "Not configured")
+            return
+        }
+        val recorderFile = if (config.recordSessions) newSessionLogFile() else null
+        val recorderWriter = recorderFile?.bufferedWriter()?.apply { appendLine(SessionLog.HEADER) }
+        val recorder = recorderWriter?.let { w -> SessionRecorder { w.appendLine(SessionLog.format(it)) } }
+
+        val session = ObdSession(transport, config.savedProtocol, recorder).also { session = it }
+        val buffer = SampleBuffer(dao)
+        val historyBuffer = mutableMapOf<String, ArrayDeque<Sample>>()
+        _latest.value = emptyMap()
+        _history.value = emptyMap()
+
+        val mirrors = scope.launch {
+            launch { session.state.collect { _state.value = it } }
+            launch { session.latest.collect { _latest.value = it } }
+            launch { session.stats.collect { _stats.value = it } }
+            launch {
+                while (true) {
+                    delay(500)
+                    _history.value = synchronized(historyBuffer) { historyBuffer.mapValues { it.value.toList() } }
+                    buffer.flush()
+                }
+            }
+        }
+        try {
+            val end = session.run(
+                onSetup = { setup ->
+                    if (setup.protocol != config.savedProtocol) settings.update { it.copy(savedProtocol = setup.protocol) }
+                    buffer.driveId = dao.insertDrive(
+                        DriveEntity(startedAt = System.currentTimeMillis(), transport = transport.description, protocol = setup.protocol),
+                    )
+                },
+                onSample = { sample ->
+                    buffer.add(sample)
+                    synchronized(historyBuffer) {
+                        val q = historyBuffer.getOrPut(sample.key) { ArrayDeque() }
+                        q.addLast(sample)
+                        while (sample.atMillis - q.first().atMillis > LiveDataSource.HISTORY_MILLIS) q.removeFirst()
+                    }
+                },
+            )
+            Log.i(TAG, "Session ended: $end")
+        } finally {
+            withContext(NonCancellable) {
+                this@ConnectionManager.session = null
+                mirrors.cancel()
+                buffer.flush()
+                buffer.driveId?.let { dao.endDrive(it, System.currentTimeMillis(), endReason(session.state.value)) }
+                recorderWriter?.close()
+                if (_state.value !is SessionState.Ended && _state.value !is SessionState.Failed) {
+                    _state.value = SessionState.Idle
+                }
+            }
+        }
+    }
+
+    private fun endReason(state: SessionState) = when (state) {
+        is SessionState.Ended -> state.reason.name
+        is SessionState.Failed -> "FAILED: ${state.message}"
+        else -> "DISCONNECTED"
+    }
+
+    private fun transportFor(config: ConnectionSettings): Transport = when (config.kind) {
+        TransportKind.BLUETOOTH -> BluetoothSppTransport(
+            context,
+            checkNotNull(config.bluetoothAddress) { "Pick your ELM327 under Connection first" },
+        )
+        TransportKind.TCP -> TcpTransport(config.tcpHost, config.tcpPort)
+        TransportKind.DEMO -> SimulatedEcuTransport()
+    }
+
+    private fun newSessionLogFile(): File {
+        val dir = File(context.filesDir, "sessions").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        return File(dir, "session-$stamp.log")
+    }
+
+    /** Batches sample inserts; the poll loop produces ~10 per second. */
+    private class SampleBuffer(private val dao: DriveDao) {
+        var driveId: Long? = null
+        private val mutex = Mutex()
+        private val pending = mutableListOf<SampleEntity>()
+
+        suspend fun add(sample: Sample) {
+            val id = driveId ?: return
+            val full = mutex.withLock {
+                pending += SampleEntity(driveId = id, atMillis = sample.atMillis, key = sample.key, value = sample.value)
+                pending.size >= 200
+            }
+            if (full) flush()
+        }
+
+        suspend fun flush() {
+            val batch = mutex.withLock { pending.toList().also { pending.clear() } }
+            if (batch.isNotEmpty()) dao.insertSamples(batch)
+        }
+    }
+
+    private companion object {
+        const val TAG = "ConnectionManager"
+    }
+}
