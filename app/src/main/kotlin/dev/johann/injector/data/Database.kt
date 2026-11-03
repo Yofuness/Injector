@@ -67,8 +67,19 @@ data class SampleEntity(
     val value: Double,
 )
 
+/** How a reading varied over recent drives; see [DriveDao.recentVariety]. */
+data class KeyVariety(val key: String, val distinctValues: Int, val drives: Int, val samples: Int)
+
 @Dao
 interface DriveDao {
+    /** Per key: distinct values, drives and samples over the last [lastDrives] drives on [transport]. */
+    @Query(
+        "SELECT `key` AS `key`, COUNT(DISTINCT value) AS distinctValues, COUNT(DISTINCT driveId) AS drives, COUNT(*) AS samples " +
+            "FROM samples WHERE driveId IN (SELECT id FROM drives WHERE transport = :transport ORDER BY startedAt DESC LIMIT :lastDrives) " +
+            "AND `key` IN (:keys) GROUP BY `key`",
+    )
+    suspend fun recentVariety(keys: List<String>, transport: String, lastDrives: Int = 5): List<KeyVariety>
+
     @Insert
     suspend fun insertDrive(drive: DriveEntity): Long
 

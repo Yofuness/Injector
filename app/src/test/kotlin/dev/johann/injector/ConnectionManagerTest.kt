@@ -7,7 +7,9 @@ import dev.johann.injector.codes.CodesController
 import dev.johann.injector.codes.CodesState
 import dev.johann.injector.connection.ConnectionManager
 import dev.johann.injector.core.session.SessionState
+import dev.johann.injector.data.DriveEntity
 import dev.johann.injector.data.InjectorDatabase
+import dev.johann.injector.data.SampleEntity
 import dev.johann.injector.data.SettingsRepository
 import dev.johann.injector.data.TransportKind
 import kotlinx.coroutines.CoroutineScope
@@ -104,5 +106,24 @@ class ConnectionManagerTest {
         delay(300)
         assertTrue("drive discarded", db.drives().drives().isEmpty())
         assertEquals(0, db.query("SELECT COUNT(*) FROM samples", null).use { it.moveToFirst(); it.getInt(0) })
+    }
+
+    @Test fun `readings that never change across drives stop being polled`() = runBlocking {
+        val dao = db.drives()
+        for (d in 0 until 3) {
+            val id = dao.insertDrive(DriveEntity(startedAt = d * 1_000_000L, transport = "Bluetooth"))
+            dao.insertSamples((0 until 20).flatMap { i ->
+                listOf(
+                    // Johann's ECU: PID 11 is 94.12 % on every sample of every drive.
+                    SampleEntity(driveId = id, atMillis = d * 1_000_000L + i, key = "throttle", value = 94.11764705882354),
+                    // Warm engine: coolant steady within a drive, but different between drives.
+                    SampleEntity(driveId = id, atMillis = d * 1_000_000L + i, key = "coolant", value = 80.0 + d),
+                ) + if (d < 2) listOf(SampleEntity(driveId = id, atMillis = d * 1_000_000L + i, key = "baro", value = 101.0)) else emptyList()
+            })
+        }
+        // A demo drive in between must not count against the real adapter.
+        val demo = dao.insertDrive(DriveEntity(startedAt = 5_000_000L, transport = "Demo car"))
+        dao.insertSamples(listOf(SampleEntity(driveId = demo, atMillis = 5_000_000L, key = "throttle", value = 37.0)))
+        assertEquals("constant on 3 drives; coolant varies; baro only seen on 2", setOf("throttle"), ConnectionManager.staticKeys(dao, "Bluetooth"))
     }
 }

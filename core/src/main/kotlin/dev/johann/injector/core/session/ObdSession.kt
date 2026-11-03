@@ -45,6 +45,8 @@ class ObdSession(
     private val ecuLostAfterMillis: Long = 30_000,
     /** Keys to poll fast on top of the defaults, e.g. boost when the VCDS model needs it. */
     private val promoteToFast: Set<String> = emptySet(),
+    /** Keys not worth polling on this car (e.g. readings that never change). */
+    private val skipKeys: Set<String> = emptySet(),
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -80,7 +82,7 @@ class ObdSession(
             dtcReader = DtcReader(elm, setup.supportedPids, clock)
             _state.value = SessionState.Live(setup)
 
-            val items = pollItemsFor(setup, promoteToFast)
+            val items = pollItemsFor(setup, promoteToFast, skipKeys)
             val poller = LivePoller(elm, PollScheduler(items), clock, ecuLostAfterMillis)
             val reason = poller.run(onStats = { _stats.value = it }) { sample ->
                 _latest.update { it + (sample.key to sample) }
@@ -100,8 +102,8 @@ class ObdSession(
     }
 
     companion object {
-        fun pollItemsFor(setup: ElmSetup, promoteToFast: Set<String> = emptySet()): List<PollItem> =
-            Pids.all.filter { it.code in setup.supportedPids }
+        fun pollItemsFor(setup: ElmSetup, promoteToFast: Set<String> = emptySet(), skipKeys: Set<String> = emptySet()): List<PollItem> =
+            Pids.all.filter { it.code in setup.supportedPids && it.key !in skipKeys }
                 .map { pid ->
                     val item = PollItem.of(pid, setup.singleResponseSuffix)
                     if (pid.key in promoteToFast) PollItem(item.key, item.command, PollRate.FAST, item.parse) else item

@@ -84,6 +84,8 @@ fun ConnectionScreen(
     onVcdsHowTo: () -> Unit = {},
     /** Recent connection/background events (DebugLog), newest last. */
     eventLog: List<String> = emptyList(),
+    /** Readings not polled because they never change on this car. */
+    skippedKeys: Set<String> = emptySet(),
     onCopyEventLog: () -> Unit = {},
 ) {
     Column(
@@ -159,6 +161,12 @@ fun ConnectionScreen(
         }
 
         DebugSection(state, stats)
+        if (skippedKeys.isNotEmpty()) {
+            Text(
+                "Not polled, because they never change on this car: " + skippedKeys.joinToString { Readouts.of(it).label },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         EventLogSection(eventLog, onCopyEventLog)
     }
 }

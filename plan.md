@@ -141,6 +141,15 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - Tests: Robolectric service tests (car present → live → car gone → stopped after grace; short dropout keeps the drive), drive policy, root commands
 - Watch out: a clone left plugged in drains the battery while parked
 
+## Findings from real drives (2026-11-02)
+
+- Polling on K-line: ~4 requests/s; each fast PID ~0.7 Hz. Boost (PID 0B) now polled fast, like load/RPM/MAF/speed
+- PID 11 "throttle" reads 94.12 % on every sample: the BEW doesn't report the pedal. PIDs with one single value across 3+ drives on the same adapter are no longer polled (Settings → Debug lists them)
+- Load-model average 5.97 L/100km on a 12.7 km mixed drive vs 6.25–6.5 per tank: ~5 % low before any fill-up calibration
+- Full load at 2243 rpm / 101 km/h: model 13.9 L/h, physics (240 Nm, ~215 g/kWh) ~14.5 L/h, MAF gives AFR ~21:1: the "only ~15 L/100km flooring it on the motorway" reading is right
+- ECU reports 21.6 % load at idle (model: 1.2 L/h; real BEW idle ~0.6–0.8). An idle-corrected model made totals worse (4.4 L/100km), so not adopted
+- VCDS "No response from controller" from a Win11 VM: probably USB passthrough latency breaking K-line timing, not the cable
+
 ## Backlog (from the 2026-11-02 review)
 
 Not started. Ranked within each group.

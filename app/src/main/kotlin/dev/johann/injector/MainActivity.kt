@@ -99,6 +99,7 @@ private fun InjectorRoot(container: AppContainer) {
     val codesState by container.codes.state.collectAsStateWithLifecycle()
     val fuel by live.fuel.collectAsStateWithLifecycle()
     val eventLog by DebugLog.lines.collectAsStateWithLifecycle()
+    val skipped by container.connection.skipped.collectAsStateWithLifecycle()
     val fillUps by container.fillUps.overview.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var drivingMode by rememberSaveable { mutableStateOf(false) }
@@ -106,7 +107,7 @@ private fun InjectorRoot(container: AppContainer) {
     val savedTiles = DashboardLayout.parse(settings.dashboardLayout)
     // Parked: fall back to the PIDs seen on the last connect, so tiles can be arranged offline.
     val available = availableKeys(stats, latest).ifEmpty {
-        settings.obdPids?.let { pids -> Pids.all.filter { it.code in pids }.map { it.key } + PollItem.BATTERY.key }.orEmpty()
+        settings.obdPids?.let { pids -> Pids.all.filter { it.code in pids && it.key !in skipped }.map { it.key } + PollItem.BATTERY.key }.orEmpty()
     }
     val tiles = DashboardLayout.resolve(savedTiles, available, Readouts::sorted)
 
@@ -285,6 +286,7 @@ private fun InjectorRoot(container: AppContainer) {
                 onImportVcds = { vcdsLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
                 onVcdsHowTo = { vcdsHowTo = true },
                 eventLog = eventLog,
+                skippedKeys = skipped,
                 onCopyEventLog = {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard.setPrimaryClip(ClipData.newPlainText("Injector event log", eventLog.joinToString("\n")))

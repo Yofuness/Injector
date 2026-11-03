@@ -32,7 +32,8 @@ object Pids {
 
     val ENGINE_LOAD = Pid(0x04, "load", "Engine load", "%", 1, PollRate.FAST) { a(it) * 100 / 255 }
     val COOLANT_TEMP = Pid(0x05, "coolant", "Coolant", "°C", 1, PollRate.SLOW) { a(it) - 40 }
-    val INTAKE_MAP = Pid(0x0B, "map", "Intake pressure", "kPa", 1, PollRate.SLOW) { a(it) }
+    /** Boost on a turbo diesel: changes as fast as fuelling does, so it's polled with the fuel inputs. */
+    val INTAKE_MAP = Pid(0x0B, "map", "Boost (intake pressure)", "kPa", 1, PollRate.FAST) { a(it) }
     val RPM = Pid(0x0C, "rpm", "RPM", "rpm", 2, PollRate.FAST) { ab(it) / 4 }
     val SPEED = Pid(0x0D, "speed", "Speed", "km/h", 1, PollRate.FAST) { a(it) }
     val INTAKE_TEMP = Pid(0x0F, "iat", "Intake air", "°C", 1, PollRate.SLOW) { a(it) - 40 }

@@ -13,7 +13,8 @@ import dev.johann.injector.core.session.ObdSession
 import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.core.sim.SimulatedEcuTransport
 import dev.johann.injector.core.transport.TcpTransport
-import dev.johann.injector.core.vcds.VcdsFeature
+import dev.johann.injector.core.obd.Pids
+import dev.johann.injector.core.obd.PollRate
 import dev.johann.injector.core.transport.Transport
 import dev.johann.injector.data.AppSettings
 import dev.johann.injector.data.DriveDao
@@ -68,6 +69,11 @@ class ConnectionManager(
     private val _fuel = MutableStateFlow<FuelSnapshot?>(null)
     override val fuel: StateFlow<FuelSnapshot?> = _fuel.asStateFlow()
 
+    private val _skipped = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Readings left out because they never change on this car (e.g. a diesel's "throttle"). */
+    val skipped: StateFlow<Set<String>> = _skipped.asStateFlow()
+
     private var job: Job? = null
 
     @Volatile
@@ -114,9 +120,10 @@ class ConnectionManager(
         val recorderWriter = recorderFile?.bufferedWriter()?.apply { appendLine(SessionLog.HEADER) }
         val recorder = recorderWriter?.let { w -> SessionRecorder { w.appendLine(SessionLog.format(it)) } }
 
-        // Boost changes as fast as fuel does; poll it fast when the VCDS model depends on it.
-        val promote = if (config.fuelParams.vcdsModel?.features?.contains(VcdsFeature.BOOST) == true) setOf("map") else emptySet()
-        val session = ObdSession(transport, config.savedProtocol, recorder, promoteToFast = promote).also { session = it }
+        val skip = staticKeys(dao, transport.description)
+        _skipped.value = skip
+        if (skip.isNotEmpty()) DebugLog.i("Connection", "not polling (never changes on this car): ${skip.joinToString()}")
+        val session = ObdSession(transport, config.savedProtocol, recorder, skipKeys = skip).also { session = it }
         val buffer = SampleBuffer(dao)
         val historyBuffer = mutableMapOf<String, ArrayDeque<Sample>>()
         _latest.value = emptyMap()
@@ -262,6 +269,21 @@ class ConnectionManager(
         suspend fun flush() {
             val batch = mutex.withLock { pending.toList().also { pending.clear() } }
             if (batch.isNotEmpty()) dao.insertSamples(batch)
+        }
+    }
+
+    companion object {
+        /**
+         * Slow PIDs that reported one single value across at least 3 of the last 5 drives on this
+         * adapter. One drive isn't enough: a warm engine's coolant can sit on 88 °C for a whole
+         * trip. Other adapters (the demo car) don't count: their values say nothing about this car.
+         */
+        suspend fun staticKeys(dao: DriveDao, transport: String): Set<String> {
+            val candidates = Pids.all.filter { it.rate == PollRate.SLOW }.map { it.key }
+            return dao.recentVariety(candidates, transport)
+                .filter { it.distinctValues == 1 && it.drives >= 3 && it.samples >= 30 }
+                .map { it.key }
+                .toSet()
         }
     }
 }

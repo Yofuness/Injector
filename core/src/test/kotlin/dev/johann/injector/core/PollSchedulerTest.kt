@@ -48,4 +48,11 @@ class PollSchedulerTest {
         repeat(10) { s.report(rpm, PollOutcome.NO_DATA, 100, it + 1L) }
         assertTrue(!s.stats(20).single().disabled)
     }
+
+    @Test fun `boost is a fast reading and skipped keys are not polled`() {
+        val setup = dev.johann.injector.core.elm.ElmSetup("ELM327 v1.5", "3", null, setOf(0x0B, 0x0C, 0x11), true, 2, emptyList())
+        val items = dev.johann.injector.core.session.ObdSession.pollItemsFor(setup, skipKeys = setOf("throttle"))
+        assertEquals(listOf("map", "rpm", "battery"), items.map { it.key })
+        assertEquals(dev.johann.injector.core.obd.PollRate.FAST, items.first { it.key == "map" }.rate)
+    }
 }
