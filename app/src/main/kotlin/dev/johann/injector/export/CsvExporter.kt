@@ -1,7 +1,6 @@
 package dev.johann.injector.export
 
 import dev.johann.injector.data.InjectorDatabase
-import kotlinx.coroutines.flow.first
 import java.io.OutputStream
 import java.io.Writer
 import java.util.zip.ZipEntry
@@ -15,17 +14,24 @@ class CsvExporter(private val db: InjectorDatabase) {
     suspend fun writeZip(out: OutputStream) {
         ZipOutputStream(out).use { zip ->
             val w = zip.writer(Charsets.UTF_8)
+            zip.putNextEntry(ZipEntry("vehicles.csv"))
+            w.row("id", "name", "vin", "make", "model", "model_year", "engine", "fuel_correction", "load_verdict", "boost_ve")
+            for (v in db.vehicles().list()) {
+                w.row(v.id, v.name, v.vin, v.make, v.model, v.modelYear, v.engine, v.fuelCorrection, v.loadVerdict, v.boostVe)
+            }
+            w.flush()
+
             zip.putNextEntry(ZipEntry("drives.csv"))
-            w.row("id", "started_at", "ended_at", "transport", "protocol", "end_reason", "fuel_liters_est", "speed_km", "fuel_correction", "gps_km")
+            w.row("id", "vehicle_id", "started_at", "ended_at", "transport", "protocol", "end_reason", "fuel_liters_est", "speed_km", "fuel_correction", "gps_km")
             for (d in db.drives().drives().sortedBy { it.startedAt }) {
-                w.row(d.id, d.startedAt, d.endedAt, d.transport, d.protocol, d.endReason, d.fuelLiters, d.distanceKm, d.fuelCorrection, d.gpsKm)
+                w.row(d.id, d.vehicleId, d.startedAt, d.endedAt, d.transport, d.protocol, d.endReason, d.fuelLiters, d.distanceKm, d.fuelCorrection, d.gpsKm)
             }
             w.flush()
 
             zip.putNextEntry(ZipEntry("fillups.csv"))
-            w.row("id", "at", "liters", "trip_km", "full", "total_price", "odometer_km")
-            for (f in db.fillUps().all().first()) {
-                w.row(f.id, f.atMillis, f.liters, f.tripKm, f.full, f.totalPrice, f.odometerKm)
+            w.row("id", "vehicle_id", "at", "liters", "trip_km", "full", "total_price", "odometer_km")
+            for (f in db.fillUps().everything()) {
+                w.row(f.id, f.vehicleId, f.atMillis, f.liters, f.tripKm, f.full, f.totalPrice, f.odometerKm)
             }
             w.flush()
 

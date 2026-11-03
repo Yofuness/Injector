@@ -55,6 +55,7 @@ import dev.johann.injector.connection.LiveDataSource
 import dev.johann.injector.background.DriveService
 import dev.johann.injector.background.RootAllowlist
 import dev.johann.injector.data.AppSettings
+import dev.johann.injector.data.VehicleEntity
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.AutoStartUi
 import dev.johann.injector.ui.connection.BondedDevice
@@ -69,6 +70,12 @@ import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
 import dev.johann.injector.ui.theme.InjectorTheme
 import dev.johann.injector.ui.vcds.VcdsHowToScreen
+import dev.johann.injector.ui.vehicles.LookupState
+import dev.johann.injector.ui.vehicles.NameDialog
+import dev.johann.injector.ui.vehicles.VehicleDetailsScreen
+import dev.johann.injector.ui.vehicles.VehicleSwitcher
+import dev.johann.injector.ui.vehicles.VehiclesScreen
+import dev.johann.injector.vehicles.VehicleRepository
 import dev.johann.injector.ui.vcds.VcdsModelDialog
 import dev.johann.injector.ui.vcds.VcdsResultDialog
 import dev.johann.injector.vcds.VcdsImport
@@ -102,13 +109,22 @@ private fun InjectorRoot(container: AppContainer) {
     val eventLog by DebugLog.lines.collectAsStateWithLifecycle()
     val skipped by container.connection.skipped.collectAsStateWithLifecycle()
     val fillUps by container.fillUps.overview.collectAsStateWithLifecycle()
+    val vehicles by container.vehicles.vehicles.collectAsStateWithLifecycle()
+    val activeVehicle by container.vehicles.active.collectAsStateWithLifecycle()
+    val newVehicle by container.connection.newVehicle.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var drivingMode by rememberSaveable { mutableStateOf(false) }
     var editingTiles by rememberSaveable { mutableStateOf(false) }
-    val savedTiles = DashboardLayout.parse(settings.dashboardLayout)
+    var showVehicles by rememberSaveable { mutableStateOf(false) }
+    var detailsId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lookup by remember { mutableStateOf<LookupState>(LookupState.Idle) }
+    fun updateActive(change: (VehicleEntity) -> VehicleEntity) {
+        activeVehicle?.let { v -> scope.launch { container.vehicles.update(v.id, change) } }
+    }
+    val savedTiles = DashboardLayout.parse(activeVehicle?.dashboardLayout)
     // Parked: fall back to the PIDs seen on the last connect, so tiles can be arranged offline.
     val available = availableKeys(stats, latest).ifEmpty {
-        settings.obdPids?.let { pids ->
+        activeVehicle?.pidSet?.let { pids ->
             val keys = Pids.all.filter { it.code in pids && it.key !in skipped }.map { it.key }
             keys + (if ("map" in keys) listOf(LiveDataSource.BOOST_KEY) else emptyList()) + PollItem.BATTERY.key
         }.orEmpty()
@@ -153,7 +169,7 @@ private fun InjectorRoot(container: AppContainer) {
         pendingCar = null
         if (result.resultCode == Activity.RESULT_OK) {
             CarAssociation.observe(context, car.address)
-            scope.launch { container.settings.update { it.copy(carAddress = car.address, carName = car.name) } }
+            updateActive { it.copy(carBluetoothAddress = car.address, carBluetoothName = car.name) }
         }
     }
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -169,8 +185,8 @@ private fun InjectorRoot(container: AppContainer) {
             )
         },
         onForgetCar = {
-            settings.carAddress?.let { CarAssociation.forget(context, it) }
-            scope.launch { container.settings.update { it.copy(carAddress = null, carName = null) } }
+            activeVehicle?.carBluetoothAddress?.let { CarAssociation.forget(context, it) }
+            updateActive { it.copy(carBluetoothAddress = null, carBluetoothName = null) }
         },
         onBatteryUnrestricted = {
             @SuppressLint("BatteryLife") // personal app; staying alive during drives is the point
@@ -219,8 +235,78 @@ private fun InjectorRoot(container: AppContainer) {
         if (km >= 1) liters / km * 100 else null
     }
 
+    newVehicle?.let { v ->
+        NameDialog(
+            title = "New car",
+            initial = "",
+            confirm = "Save",
+            message = "Injector connected to a car it hasn't seen before" + (v.vin?.let { " (VIN $it)" } ?: "") +
+                ". Its drives and fill-ups are kept separate. What should it be called?",
+            onDismiss = container.connection::dismissNewVehicle,
+        ) { name ->
+            container.connection.dismissNewVehicle()
+            scope.launch { container.vehicles.update(v.id) { it.copy(name = name) } }
+        }
+    }
     if (vcdsHowTo) {
         VcdsHowToScreen(onClose = { vcdsHowTo = false })
+        return
+    }
+    detailsId?.let { id ->
+        val v = vehicles.firstOrNull { it.id == id }
+        if (v == null) {
+            detailsId = null
+        } else {
+            val stats by remember(id) { container.vehicles.stats(id) }.collectAsStateWithLifecycle(null)
+            VehicleDetailsScreen(
+                vehicle = v,
+                stats = stats,
+                fillUps = if (id == activeVehicle?.id) fillUps else null,
+                isActive = id == activeVehicle?.id,
+                canDelete = vehicles.size > 1,
+                unit = settings.economyUnit,
+                lookup = lookup,
+                onLookup = {
+                    val vin = v.vin ?: return@VehicleDetailsScreen
+                    lookup = LookupState.Running
+                    scope.launch {
+                        runCatching { container.vinLookup.lookup(vin) }
+                            .onSuccess { d ->
+                                container.vehicles.update(id) {
+                                    it.copy(
+                                        make = d.make ?: it.make, model = d.model ?: it.model, modelYear = d.modelYear ?: it.modelYear,
+                                        engine = it.engine ?: d.engine, displacementCc = d.displacementCc ?: it.displacementCc,
+                                        cylinders = d.cylinders ?: it.cylinders, fuelType = d.fuelType ?: it.fuelType, detailsJson = d.raw,
+                                    )
+                                }
+                                lookup = LookupState.Idle
+                            }
+                            .onFailure { lookup = LookupState.Failed(it.message ?: "Lookup failed") }
+                    }
+                },
+                onSave = { updated -> scope.launch { container.vehicles.update(id) { updated } } },
+                onMakeActive = { scope.launch { container.vehicles.setActive(id) } },
+                onCopyVin = { vin ->
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("VIN", vin))
+                },
+                onDelete = {
+                    v.carBluetoothAddress?.let { CarAssociation.forget(context, it) }
+                    detailsId = null
+                    scope.launch { container.vehicles.delete(id) }
+                },
+                onClose = { detailsId = null; lookup = LookupState.Idle },
+            )
+            return
+        }
+    }
+    if (showVehicles) {
+        VehiclesScreen(
+            vehicles = vehicles,
+            activeId = activeVehicle?.id,
+            onOpen = { detailsId = it },
+            onAdd = { name -> scope.launch { container.vehicles.create(name) } },
+            onClose = { showVehicles = false },
+        )
         return
     }
     if (drivingMode) {
@@ -231,7 +317,20 @@ private fun InjectorRoot(container: AppContainer) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == 0 && editingTiles) "Edit tiles" else listOf("Injector", "Fill-ups", "Codes", "Settings")[tab]) },
+                title = {
+                    when {
+                        tab == 0 && editingTiles -> Text("Edit tiles")
+                        // Data on these tabs is per vehicle, so the title says (and switches) which one.
+                        tab == 0 || tab == 1 -> VehicleSwitcher(
+                            vehicles = vehicles,
+                            active = activeVehicle,
+                            onSelect = { id -> scope.launch { container.vehicles.setActive(id) } },
+                            onDetails = { detailsId = activeVehicle?.id },
+                            onManage = { showVehicles = true },
+                        )
+                        else -> Text(listOf("Injector", "Fill-ups", "Codes", "Settings")[tab])
+                    }
+                },
                 actions = {
                     if (tab == 0 && tiles.isNotEmpty()) {
                         IconButton(onClick = { editingTiles = !editingTiles }) {
@@ -262,10 +361,8 @@ private fun InjectorRoot(container: AppContainer) {
                 tiles = tiles,
                 editing = editingTiles,
                 onTilesChange = { updated ->
-                    scope.launch {
-                        container.settings.update { s ->
-                            s.copy(dashboardLayout = DashboardLayout.serialize(DashboardLayout.merge(DashboardLayout.parse(s.dashboardLayout), updated)))
-                        }
+                    updateActive { v ->
+                        v.copy(dashboardLayout = DashboardLayout.serialize(DashboardLayout.merge(DashboardLayout.parse(v.dashboardLayout), updated)))
                     }
                 },
             )
@@ -278,6 +375,9 @@ private fun InjectorRoot(container: AppContainer) {
             2 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
             else -> ConnectionScreen(
                 settings = settings,
+                vehicle = activeVehicle ?: VehicleEntity(name = VehicleRepository.FIRST_NAME),
+                onVehicleChange = ::updateActive,
+                onManageVehicles = { showVehicles = true },
                 bondedDevices = if (hasBtPermission) bondedDevices(context, connectedAddresses) else null,
                 state = state,
                 stats = stats,

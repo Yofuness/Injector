@@ -46,6 +46,7 @@ class MigrationTest {
             .addMigrations(InjectorDatabase.MIGRATION_1_2)
             .build()
         val drive = db.drives().drives().single()
+        assertEquals("pre-vehicle drives belong to vehicle 1", 1L, drive.vehicleId)
         assertEquals("3", drive.protocol)
         assertNull(drive.fuelLiters)
         assertEquals(1, db.drives().sampleCount(drive.id))

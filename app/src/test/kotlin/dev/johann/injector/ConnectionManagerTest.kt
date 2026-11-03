@@ -1,5 +1,6 @@
 package dev.johann.injector
 
+import dev.johann.injector.vehicles.VehicleRepository
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
@@ -42,9 +43,10 @@ class ConnectionManagerTest {
 
     @Test fun `demo session logs a drive with raw samples`() = runBlocking {
         val settings = SettingsRepository(context)
-        settings.update { it.copy(kind = TransportKind.DEMO, savedProtocol = null) }
+        settings.update { it.copy(kind = TransportKind.DEMO) }
+        val vehicles = VehicleRepository(db.vehicles(), settings, scope)
         // A few seconds of demo driving is far below the short-drive cut-off; keep it here.
-        val manager = ConnectionManager(context, settings, db.drives(), scope, minDriveKm = 0.0)
+        val manager = ConnectionManager(context, settings, db.drives(), vehicles, scope, minDriveKm = 0.0)
 
         manager.connect()
         withTimeout(10_000) { manager.state.first { it is SessionState.Live } }
@@ -62,7 +64,7 @@ class ConnectionManagerTest {
         assertNotNull(drive.endedAt)
         assertEquals("DISCONNECTED", drive.endReason)
         assertTrue("samples stored", db.drives().sampleCount(drive.id) > 10)
-        assertEquals("protocol saved for next connect", "3", settings.current().savedProtocol)
+        assertEquals("protocol saved for next connect", "3", vehicles.current().savedProtocol)
 
         assertNotNull("fuel estimate running", fuel)
         assertTrue("trip distance from speed PID", fuel!!.tripKm > 0)
@@ -76,7 +78,7 @@ class ConnectionManagerTest {
     @Test fun `scan connects on demand, then clear wipes demo codes`() = runBlocking {
         val settings = SettingsRepository(context)
         settings.update { it.copy(kind = TransportKind.DEMO) }
-        val manager = ConnectionManager(context, settings, db.drives(), scope)
+        val manager = ConnectionManager(context, settings, db.drives(), VehicleRepository(db.vehicles(), settings, scope), scope)
         val codes = CodesController(manager::liveSession, scope)
 
         codes.scan()
@@ -98,7 +100,7 @@ class ConnectionManagerTest {
     @Test fun `short brief drives are discarded with their samples`() = runBlocking {
         val settings = SettingsRepository(context)
         settings.update { it.copy(kind = TransportKind.DEMO) }
-        val manager = ConnectionManager(context, settings, db.drives(), scope)
+        val manager = ConnectionManager(context, settings, db.drives(), VehicleRepository(db.vehicles(), settings, scope), scope)
         manager.connect()
         withTimeout(10_000) { manager.state.first { it is SessionState.Live } }
         delay(1_500)
@@ -125,6 +127,6 @@ class ConnectionManagerTest {
         // A demo drive in between must not count against the real adapter.
         val demo = dao.insertDrive(DriveEntity(startedAt = 5_000_000L, transport = "Demo car"))
         dao.insertSamples(listOf(SampleEntity(driveId = demo, atMillis = 5_000_000L, key = "throttle", value = 37.0)))
-        assertEquals("constant on 3 drives; coolant varies; baro only seen on 2", setOf("throttle"), ConnectionManager.staticKeys(dao, "Bluetooth"))
+        assertEquals("constant on 3 drives; coolant varies; baro only seen on 2", setOf("throttle"), ConnectionManager.staticKeys(dao, "Bluetooth", vehicleId = 1))
     }
 }

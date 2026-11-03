@@ -12,11 +12,15 @@ import dev.johann.injector.data.DriveDao
 import dev.johann.injector.data.DriveEntity
 import dev.johann.injector.data.FillUpDao
 import dev.johann.injector.data.FillUpEntity
-import dev.johann.injector.data.SettingsRepository
+import dev.johann.injector.vehicles.VehicleRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 
@@ -35,36 +39,45 @@ data class FillUpOverview(
     val currentTankStart: Long? = null,
 )
 
+/** Fill-ups and learning for the active vehicle; every vehicle learns from its own tanks only. */
 class FillUpRepository(
     private val fillDao: FillUpDao,
     private val driveDao: DriveDao,
-    private val settings: SettingsRepository,
+    private val vehicles: VehicleRepository,
     scope: CoroutineScope,
 ) {
-    val overview: StateFlow<FillUpOverview> = combine(fillDao.all(), driveDao.estimatedDrives(), settings.settings) { fills, drives, s ->
-        compute(fills.map { it.toModel() }, drives.map { it.toSummary() }, s.vcdsCalibratedAt, s.vcdsModel != null)
-    }.stateIn(scope, SharingStarted.Eagerly, FillUpOverview())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val overview: StateFlow<FillUpOverview> = vehicles.active.filterNotNull()
+        .distinctUntilChanged { a, b -> a.id == b.id && a.vcdsCalibratedAt == b.vcdsCalibratedAt && a.vcdsModel == b.vcdsModel }
+        .flatMapLatest { v ->
+            combine(fillDao.all(v.id), driveDao.estimatedDrives(v.id)) { fills, drives ->
+                compute(fills.map { it.toModel() }, drives.map { it.toSummary() }, v.vcdsCalibratedAt, v.vcdsModel != null)
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, FillUpOverview())
 
+    /** Adds to the active vehicle. */
     suspend fun add(fill: FillUpEntity) {
-        fillDao.insert(fill)
-        relearn()
+        val id = vehicles.current().id
+        fillDao.insert(fill.copy(vehicleId = id))
+        relearn(id)
     }
 
     suspend fun delete(id: Long) {
         fillDao.delete(id)
-        relearn()
+        relearn(vehicles.current().id)
     }
 
-    /** Push freshly learned factors into settings, where the next drive picks them up. */
-    suspend fun relearn() {
-        val s = settings.current()
+    /** Push freshly learned factors onto the vehicle, where its next drive picks them up. */
+    suspend fun relearn(vehicleId: Long) {
+        val v = vehicles.get(vehicleId) ?: return
         val o = compute(
-            fillDao.all().first().map { it.toModel() },
-            driveDao.estimatedDrives().first().map { it.toSummary() },
-            s.vcdsCalibratedAt,
-            s.vcdsModel != null,
+            fillDao.all(vehicleId).first().map { it.toModel() },
+            driveDao.estimatedDrives(vehicleId).first().map { it.toSummary() },
+            v.vcdsCalibratedAt,
+            v.vcdsModel != null,
         )
-        settings.update {
+        vehicles.update(vehicleId) {
             it.copy(
                 fuelCorrection = o.correction ?: 1.0,
                 useVcds = o.model.source == FuelSource.VCDS,

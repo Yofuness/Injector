@@ -123,6 +123,7 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - [ ] VCDS-only drive: follow Settings → VCDS calibration → "How to log in VCDS" (or `docs/vcds-logging.md`), import, Apply; send the CSV if the import complains
 - [x] Auto-start: works (2026-11-02). Car Bluetooth XFW-BT → live in ~6 s on the saved protocol. Found on the way: the clone prints `BUS INIT: . . .4100…` on one line, which broke every saved-protocol connect (fixed, replay tests in `core/src/test/resources/sessions/`). ECU supports 01 04 05 0B 0C 0D 0F 10 11 1C 1D 20 21 24 40 4F (MAF and MAP both there for the VCDS model)
 - [ ] Battery → Allow; if Android still kills logging, try the root fallback button
+- [ ] Vehicles: after the update, open the app once; Settings → Vehicles should show "My car" with your calibration. Event log on the next drive says whether the BEW offers a VIN ("VIN: …" or "VIN: not offered")
 - [ ] Notification shows live L/100km; Stop action works
 - [ ] Fuel stop with the radio on: notification should say "Engine off. Waiting for it to start…" and a new drive should start when the engine does
 - [ ] With GPS on, auto-start still works (if Android refuses location in the background, the drive logs without GPS)
@@ -141,6 +142,15 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - Tests: Robolectric service tests (car present → live → car gone → stopped after grace; short dropout keeps the drive), drive policy, root commands
 - Watch out: a clone left plugged in drains the battery while parked
 
+## Vehicles — done (2026-11-03)
+
+- Each vehicle keeps its own drives, fill-ups and everything learned (saved protocol, supported PIDs, fill-up correction, load verdict, VCDS model, boost VE, speedometer/odometer factors, dashboard layout). App settings keep only the adapter, units, GPS and the active vehicle
+- Room v5: `vehicles` table; `drives`/`fillups` get `vehicleId` (default 1). Existing data and the old per-car settings move onto vehicle 1 ("My car") on first start. Checked on a copy of Johann's real database: 7 drives and 51,595 readings, all on vehicle 1
+- On connect: VIN from mode 09 PID 02 if the ECU offers it (CAN and K-line formats). `VehicleMatcher`: VIN match → that car; unknown VIN → the expected car learns it if it had none, otherwise a new vehicle is created and the app asks for a name; no VIN → the car whose Bluetooth started the drive; else the active vehicle. The resolved car becomes active
+- Car Bluetooth for auto-start is per vehicle; presence events pass the stereo's address to the drive
+- UI: vehicle switcher in the Dashboard and Fill-ups title; Vehicles list; details screen (VIN decode offline: maker, plant, model year, VW model code; "Look up online" via NHTSA vPIC only on tap; engine, connection, driving stats, calibration; edit; delete with data)
+- CSV export adds `vehicles.csv` and `vehicle_id` columns
+
 ## Findings from real drives (2026-11-02)
 
 - Polling on K-line: ~4 requests/s; each fast PID ~0.7 Hz. Boost (PID 0B) now polled fast, like load/RPM/MAF/speed
@@ -151,6 +161,8 @@ Things that can't be verified without the car, the clone or the phone. Everythin
 - PID 0B (MAP) is one byte of kPa: it pins at 255 kPa abs ≈ 22.3 psi boost (7 samples at exactly 255 after a jump from 223 on the 2026-11-02 evening drive; Car Scanner hits the same wall). Idle MAP ≈ 96–100 kPa, so the ECU sends plain kPa (PID 4F's wider scale isn't in use; now queried and logged at connect)
 - Boost above the cap: gas-law estimate from MAF, IAT and RPM with volumetric efficiency learned from full-load pulls below the cap (median 0.92, scatter 0.71–1.23 from sample timing). Clipped moments estimate to 24–29 psi, matching "spikes to 30 psi". Single estimates ±4–5 psi
 - VCDS "No response from controller" from a Win11 VM: probably USB passthrough latency breaking K-line timing, not the cable
+
+Ideas not yet planned (trip log, history, Google Timeline): [docs/ideas.md](docs/ideas.md).
 
 ## Backlog (from the 2026-11-02 review)
 

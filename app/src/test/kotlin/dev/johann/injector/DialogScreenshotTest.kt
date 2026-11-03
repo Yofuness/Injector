@@ -6,7 +6,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.johann.injector.codes.CodesState
 import dev.johann.injector.core.session.SessionState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import dev.johann.injector.data.AppSettings
+import dev.johann.injector.data.VehicleEntity
+import dev.johann.injector.ui.vehicles.VehicleSwitcher
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
 import dev.johann.injector.core.vcds.FitQuality
@@ -89,6 +93,23 @@ class DialogScreenshotTest {
             }
         }
         captureScreenRoboImage("src/test/screenshots/car_picker.png")
+    }
+
+    @Test fun vehicleSwitcher() {
+        compose.setContent {
+            InjectorTheme(dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {
+                        VehicleSwitcher(
+                            vehicles = listOf(VehicleEntity(id = 1, name = "My Jetta"), VehicleEntity(id = 2, name = "Mum's Golf")),
+                            active = VehicleEntity(id = 1, name = "My Jetta"),
+                            onSelect = {}, onDetails = {}, onManage = {}, initiallyOpen = true,
+                        )
+                    }
+                }
+            }
+        }
+        captureScreenRoboImage("src/test/screenshots/vehicle_switcher.png")
     }
 
     @Test fun vcdsModelDialog() {

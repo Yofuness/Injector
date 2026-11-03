@@ -1,5 +1,6 @@
 package dev.johann.injector
 
+import dev.johann.injector.vehicles.VehicleRepository
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -34,8 +35,8 @@ class FillUpRepositoryTest {
 
     @Test fun `second full fill-up calibrates and deleting it undoes that`() = runBlocking {
         val settings = SettingsRepository(context)
-        settings.update { it.copy(fuelCorrection = 1.0) }
-        val repo = FillUpRepository(db.fillUps(), db.drives(), settings, scope)
+        val vehicles = VehicleRepository(db.vehicles(), settings, scope)
+        val repo = FillUpRepository(db.fillUps(), db.drives(), vehicles, scope)
         val day = 86_400_000L
 
         repo.add(FillUpEntity(atMillis = 0, liters = 50.0, tripKm = 0.0, full = true))
@@ -43,11 +44,11 @@ class FillUpRepositoryTest {
         db.drives().insertDrive(DriveEntity(startedAt = day, endedAt = day + 1, transport = "Demo", fuelLiters = 15.0, distanceKm = 300.0, fuelCorrection = 1.0))
         repo.add(FillUpEntity(atMillis = 5 * day, liters = 33.0, tripKm = 600.0, full = true))
 
-        assertEquals(1.1, settings.current().fuelCorrection, 1e-9)
+        assertEquals(1.1, vehicles.current().fuelCorrection, 1e-9)
         val overview = withTimeout(5_000) { repo.overview.first { it.tanks.isNotEmpty() } }
         assertEquals(5.5, overview.tanks.single().actualLPer100Km!!, 1e-9)
 
         repo.delete(overview.fills.last().id)
-        assertEquals(1.0, settings.current().fuelCorrection, 1e-9)
+        assertEquals(1.0, vehicles.current().fuelCorrection, 1e-9)
     }
 }

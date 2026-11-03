@@ -2,6 +2,7 @@ package dev.johann.injector.data
 
 import android.content.Context
 import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -17,9 +18,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** One connection from ECU-up to ECU-quiet. */
-@Entity(tableName = "drives")
+@Entity(tableName = "drives", indices = [Index("vehicleId")])
 data class DriveEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Existing rows from before vehicles (schema 4) belong to vehicle 1. */
+    @ColumnInfo(defaultValue = "1") val vehicleId: Long = 1,
     val startedAt: Long,
     val endedAt: Long? = null,
     val transport: String,
@@ -38,9 +41,10 @@ data class DriveEntity(
     val vcdsLiters: Double? = null,
 )
 
-@Entity(tableName = "fillups")
+@Entity(tableName = "fillups", indices = [Index("vehicleId")])
 data class FillUpEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(defaultValue = "1") val vehicleId: Long = 1,
     val atMillis: Long,
     val liters: Double,
     /** Trip odometer since the previous fill-up. */
@@ -72,13 +76,13 @@ data class KeyVariety(val key: String, val distinctValues: Int, val drives: Int,
 
 @Dao
 interface DriveDao {
-    /** Per key: distinct values, drives and samples over the last [lastDrives] drives on [transport]. */
+    /** Per key: distinct values, drives and samples over [vehicleId]'s last [lastDrives] drives on [transport]. */
     @Query(
         "SELECT `key` AS `key`, COUNT(DISTINCT value) AS distinctValues, COUNT(DISTINCT driveId) AS drives, COUNT(*) AS samples " +
-            "FROM samples WHERE driveId IN (SELECT id FROM drives WHERE transport = :transport ORDER BY startedAt DESC LIMIT :lastDrives) " +
-            "AND `key` IN (:keys) GROUP BY `key`",
+            "FROM samples WHERE driveId IN (SELECT id FROM drives WHERE transport = :transport AND vehicleId = :vehicleId " +
+            "ORDER BY startedAt DESC LIMIT :lastDrives) AND `key` IN (:keys) GROUP BY `key`",
     )
-    suspend fun recentVariety(keys: List<String>, transport: String, lastDrives: Int = 5): List<KeyVariety>
+    suspend fun recentVariety(keys: List<String>, transport: String, vehicleId: Long, lastDrives: Int = 5): List<KeyVariety>
 
     @Insert
     suspend fun insertDrive(drive: DriveEntity): Long
@@ -110,15 +114,18 @@ interface DriveDao {
     @Query("SELECT * FROM samples WHERE driveId = :driveId ORDER BY atMillis")
     suspend fun samplesForDrive(driveId: Long): List<SampleEntity>
 
-    /** Finished drives with a fuel estimate, for fill-up learning. */
-    @Query("SELECT * FROM drives WHERE fuelLiters IS NOT NULL AND distanceKm IS NOT NULL ORDER BY startedAt")
-    fun estimatedDrives(): Flow<List<DriveEntity>>
+    /** [vehicleId]'s finished drives with a fuel estimate, for fill-up learning. */
+    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND fuelLiters IS NOT NULL AND distanceKm IS NOT NULL ORDER BY startedAt")
+    fun estimatedDrives(vehicleId: Long): Flow<List<DriveEntity>>
 
     @Insert
     suspend fun insertSamples(samples: List<SampleEntity>)
 
-    @Query("SELECT * FROM samples WHERE atMillis BETWEEN :from AND :to AND `key` IN (:keys) ORDER BY atMillis")
-    suspend fun samplesBetween(from: Long, to: Long, keys: List<String>): List<SampleEntity>
+    @Query(
+        "SELECT * FROM samples WHERE atMillis BETWEEN :from AND :to AND `key` IN (:keys) " +
+            "AND driveId IN (SELECT id FROM drives WHERE vehicleId = :vehicleId) ORDER BY atMillis",
+    )
+    suspend fun samplesBetween(from: Long, to: Long, keys: List<String>, vehicleId: Long): List<SampleEntity>
 
     /** Keyset paging for export: samples can run to millions of rows. */
     @Query("SELECT * FROM samples WHERE id > :afterId ORDER BY id LIMIT :limit")
@@ -126,6 +133,9 @@ interface DriveDao {
 
     @Query("SELECT * FROM drives ORDER BY startedAt DESC")
     suspend fun drives(): List<DriveEntity>
+
+    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId ORDER BY startedAt DESC")
+    suspend fun drives(vehicleId: Long): List<DriveEntity>
 
     @Query("SELECT COUNT(*) FROM samples WHERE driveId = :driveId")
     suspend fun sampleCount(driveId: Long): Int
@@ -139,18 +149,24 @@ interface FillUpDao {
     @Query("DELETE FROM fillups WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("SELECT * FROM fillups WHERE vehicleId = :vehicleId ORDER BY atMillis")
+    fun all(vehicleId: Long): Flow<List<FillUpEntity>>
+
     @Query("SELECT * FROM fillups ORDER BY atMillis")
-    fun all(): Flow<List<FillUpEntity>>
+    suspend fun everything(): List<FillUpEntity>
 }
 
 @Database(
-    entities = [DriveEntity::class, SampleEntity::class, FillUpEntity::class],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    entities = [DriveEntity::class, SampleEntity::class, FillUpEntity::class, VehicleEntity::class],
+    version = 5,
+    // 4 → 5 adds vehicles; old drives and fill-ups default to vehicle 1, which
+    // VehicleRepository creates (with the old per-car settings) on first start.
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 abstract class InjectorDatabase : RoomDatabase() {
     abstract fun drives(): DriveDao
     abstract fun fillUps(): FillUpDao
+    abstract fun vehicles(): VehicleDao
 
     companion object {
         fun create(context: Context): InjectorDatabase =

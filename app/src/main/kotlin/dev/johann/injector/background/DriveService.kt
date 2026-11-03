@@ -46,6 +46,7 @@ class DriveService : Service() {
     private var drive: Job? = null
     private var carGone: Job? = null
     private var carPresent = false
+    private var carAddress: String? = null
     private var waitingForEngine = false
 
     /** Completed to cut a retry wait short (Connect tapped). */
@@ -91,6 +92,7 @@ class DriveService : Service() {
                 if (carGone?.isActive == true) DebugLog.i("Service", "car back within the grace period: drive continues")
                 carGone?.cancel()
                 carPresent = true
+                intent.getStringExtra(EXTRA_CAR_ADDRESS)?.let { carAddress = it }
             }
         }
         if (!startInForeground(notification("Connecting…", null))) return START_NOT_STICKY
@@ -112,7 +114,7 @@ class DriveService : Service() {
         while (true) {
             waitingForEngine = false
             DebugLog.i("Service", "connecting (car present: $carPresent, failures so far: $failures)")
-            live.connect()
+            live.connect(carAddress)
             val end = live.state.first { it is SessionState.Ended || it is SessionState.Failed || it is SessionState.Idle }
             failures = if (end is SessionState.Failed) failures + 1 else 0
             val next = DrivePolicy.afterSession(end, carPresent, failures)
@@ -201,6 +203,8 @@ class DriveService : Service() {
         const val ACTION_CAR_PRESENT = "dev.johann.injector.CAR_PRESENT"
         const val ACTION_CAR_GONE = "dev.johann.injector.CAR_GONE"
         const val ACTION_STOP = "dev.johann.injector.STOP"
+        /** Car stereo whose presence started the drive: tells the connection which vehicle to expect. */
+        const val EXTRA_CAR_ADDRESS = "car_address"
         const val CHANNEL_ID = "drive"
         const val NOTIFICATION_ID = 1
 
@@ -208,10 +212,11 @@ class DriveService : Service() {
         @VisibleForTesting
         var carGoneGraceMillis = DrivePolicy.CAR_GONE_GRACE_MILLIS
 
-        fun intent(context: Context, action: String? = null) = Intent(context, DriveService::class.java).setAction(action)
+        fun intent(context: Context, action: String? = null, carAddress: String? = null) =
+            Intent(context, DriveService::class.java).setAction(action).apply { carAddress?.let { putExtra(EXTRA_CAR_ADDRESS, it) } }
 
-        fun start(context: Context, action: String? = null) {
-            ContextCompat.startForegroundService(context, intent(context, action))
+        fun start(context: Context, action: String? = null, carAddress: String? = null) {
+            ContextCompat.startForegroundService(context, intent(context, action, carAddress))
         }
 
         fun ensureChannel(context: Context) {

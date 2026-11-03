@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.session.SessionState
 import dev.johann.injector.data.AppSettings
+import dev.johann.injector.data.VehicleEntity
 import dev.johann.injector.core.fuel.LoadVerdict
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
@@ -68,12 +69,16 @@ data class AutoStartUi(
 @Composable
 fun ConnectionScreen(
     settings: AppSettings,
+    /** The active vehicle: per-car rows (protocol, car Bluetooth, calibration) read and write it. */
+    vehicle: VehicleEntity = VehicleEntity(name = "My car"),
     bondedDevices: List<BondedDevice>?,
     state: SessionState,
     stats: List<PollStats>,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
+    onVehicleChange: ((VehicleEntity) -> VehicleEntity) -> Unit = {},
+    onManageVehicles: () -> Unit = {},
     /** Opens the car picker straight away (screenshot tests). */
     carPickerOpen: Boolean = false,
     /** Asks for location permission; the callback says whether it was granted. */
@@ -92,6 +97,18 @@ fun ConnectionScreen(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Vehicle", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    vehicle.name + if (vehicle.title != vehicle.name) " · ${vehicle.title}" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text("Calibration, protocol and car Bluetooth below are for this vehicle.", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onManageVehicles) { Text("Vehicles") }
+        }
+        HorizontalDivider()
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             val kinds = listOf(TransportKind.BLUETOOTH to "Bluetooth", TransportKind.TCP to "Wi-Fi / TCP", TransportKind.DEMO to "Demo")
             kinds.forEachIndexed { i, (kind, label) ->
@@ -113,11 +130,11 @@ fun ConnectionScreen(
         }
 
         HorizontalDivider()
-        AutoStartSection(settings, bondedDevices, autoStart, onRequestBluetoothPermission, carPickerOpen)
+        AutoStartSection(settings, vehicle, bondedDevices, autoStart, onRequestBluetoothPermission, carPickerOpen)
 
         HorizontalDivider()
-        FuelSection(settings, onSettingsChange)
-        VcdsSection(settings, onImportVcds, onVcdsHowTo)
+        FuelSection(settings, vehicle, onSettingsChange)
+        VcdsSection(vehicle, onImportVcds, onVcdsHowTo)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("GPS distance", style = MaterialTheme.typography.titleSmall)
@@ -144,11 +161,11 @@ fun ConnectionScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Saved protocol", style = MaterialTheme.typography.titleSmall)
-                Text(settings.savedProtocol?.let { "ATSP$it (skips auto-search)" } ?: "None yet: auto-detect on next connect",
+                Text(vehicle.savedProtocol?.let { "ATSP$it for ${vehicle.name} (skips auto-search)" } ?: "None yet: auto-detect on next connect",
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (settings.savedProtocol != null) {
-                TextButton(onClick = { onSettingsChange { it.copy(savedProtocol = null) } }) { Text("Forget") }
+            if (vehicle.savedProtocol != null) {
+                TextButton(onClick = { onVehicleChange { it.copy(savedProtocol = null) } }) { Text("Forget") }
             }
         }
 
@@ -209,7 +226,7 @@ private fun BluetoothSection(
                         RadioButton(selected = device.address == settings.bluetoothAddress, onClick = null)
                     },
                     modifier = Modifier.clickable {
-                        onSettingsChange { it.copy(bluetoothAddress = device.address, bluetoothName = device.name, savedProtocol = null) }
+                        onSettingsChange { it.copy(bluetoothAddress = device.address, bluetoothName = device.name) }
                         expanded = false
                     },
                 )
@@ -246,6 +263,7 @@ private fun TcpSection(settings: AppSettings, onSettingsChange: ((AppSettings) -
 @Composable
 private fun AutoStartSection(
     settings: AppSettings,
+    vehicle: VehicleEntity,
     devices: List<BondedDevice>?,
     ui: AutoStartUi,
     onRequestBluetoothPermission: () -> Unit,
@@ -255,10 +273,10 @@ private fun AutoStartSection(
     Text("Start automatically", style = MaterialTheme.typography.titleSmall)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(settings.carName?.let { "Car Bluetooth: $it" } ?: "Car Bluetooth: not set", style = MaterialTheme.typography.bodyMedium)
-            Text("When the phone connects to it, a drive starts logging in the background.", style = MaterialTheme.typography.bodySmall)
+            Text(vehicle.carBluetoothName?.let { "Car Bluetooth: $it" } ?: "Car Bluetooth: not set", style = MaterialTheme.typography.bodyMedium)
+            Text("For ${vehicle.name}. When the phone connects to it, a drive starts logging in the background.", style = MaterialTheme.typography.bodySmall)
         }
-        if (settings.carAddress == null) {
+        if (vehicle.carBluetoothAddress == null) {
             TextButton(onClick = { if (devices == null) onRequestBluetoothPermission() else picking = true }) { Text("Choose") }
         } else {
             TextButton(onClick = ui.onForgetCar) { Text("Forget") }
@@ -310,7 +328,7 @@ private fun AutoStartSection(
 }
 
 @Composable
-private fun VcdsSection(settings: AppSettings, onImport: () -> Unit, onHowTo: () -> Unit) {
+private fun VcdsSection(settings: VehicleEntity, onImport: () -> Unit, onHowTo: () -> Unit) {
     Column {
         Text("VCDS calibration (optional)", style = MaterialTheme.typography.titleSmall)
         Text(
@@ -319,7 +337,7 @@ private fun VcdsSection(settings: AppSettings, onImport: () -> Unit, onHowTo: ()
                     if (settings.useVcds) "Shown, because it matches your tanks better." else "Logged next to load × RPM; fill-ups decide."
                 settings.vcdsCalibratedAt != 0L -> "Load × RPM calibrated " + java.text.DateFormat.getDateInstance().format(java.util.Date(settings.vcdsCalibratedAt)) +
                     if (settings.mafCoef != null) " (load + air flow blend)" else ""
-                settings.obdPids == null -> "Do one drive with Injector first, then log a drive in VCDS and import the CSV."
+                settings.pidSet == null -> "Do one drive with Injector first, then log a drive in VCDS and import the CSV."
                 else -> "Log one drive in VCDS on its own, then import the CSV. No splitter needed."
             },
             style = MaterialTheme.typography.bodySmall,
@@ -343,7 +361,7 @@ private fun ConnectedBadge() {
 }
 
 @Composable
-private fun FuelSection(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+private fun FuelSection(settings: AppSettings, vehicle: VehicleEntity, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     Text("Fuel economy unit", style = MaterialTheme.typography.titleSmall)
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         val units = EconomyUnit.entries
@@ -355,15 +373,15 @@ private fun FuelSection(settings: AppSettings, onSettingsChange: ((AppSettings) 
             ) { Text(Economy.unitLabel(unit)) }
         }
     }
-    val source = if (settings.useVcds && settings.vcdsModel != null) "VCDS-trained model, fuel cut from engine load" else when (settings.loadVerdict) {
+    val source = if (vehicle.useVcds && vehicle.vcdsModel != null) "VCDS-trained model, fuel cut from engine load" else when (vehicle.verdict) {
         LoadVerdict.UNKNOWN -> "Engine load × RPM (load signal gets checked on the first drive)"
         LoadVerdict.OK -> "Engine load × RPM, capped by air flow"
         LoadVerdict.BROKEN -> "Air flow (the engine load signal looked wrong)"
     }
     Text("Estimate based on: $source", style = MaterialTheme.typography.bodySmall)
     Text(
-        if (settings.fuelCorrection == 1.0) "Not calibrated yet: log a full tank to calibrate"
-        else "Calibration factor ×%.3f from fill-ups".format(settings.fuelCorrection),
+        if (vehicle.fuelCorrection == 1.0) "Not calibrated yet: log a full tank to calibrate"
+        else "Calibration factor ×%.3f from fill-ups".format(vehicle.fuelCorrection),
         style = MaterialTheme.typography.bodySmall,
     )
 }

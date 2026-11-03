@@ -17,6 +17,8 @@ import kotlin.math.sin
 class SimulatedEcuTransport(
     private val clock: () -> Long = System::currentTimeMillis,
     private val latencyMillis: Long = 90,
+    /** VIN the demo car reports over mode 09; null behaves like an older ECU without it. */
+    private val vin: String? = DEMO_VIN,
 ) : Transport {
     private var open = false
     private var codesCleared = false
@@ -61,6 +63,13 @@ class SimulatedEcuTransport(
         command == "03" -> if (codesCleared) "43000000000000" else "43040103800000"
         command == "07" -> if (codesCleared) "47000000000000" else "47023400000000"
         command == "04" -> "44".also { codesCleared = true }
+        command == "0900" -> if (vin != null) "490040000000" else "NO DATA"
+        // K-line style: five messages, sequence number then four bytes, first one zero-padded.
+        command == "0902" -> vin?.let { v ->
+            val bytes = listOf(0, 0, 0) + v.map { it.code }
+            bytes.chunked(4).mapIndexed { i, chunk -> "4902%02X".format(i + 1) + chunk.joinToString("") { "%02X".format(it) } }
+                .joinToString("\r")
+        } ?: "NO DATA"
         command.startsWith("02") && command.length >= 6 -> mode02(command.substring(2, 4).toInt(16))
         else -> "?"
     }
@@ -116,6 +125,8 @@ class SimulatedEcuTransport(
     }
 
     companion object {
+        /** A made-up but well-formed Mk4 Jetta VIN (Puebla, 2004). */
+        const val DEMO_VIN = "3VWSE69M74M000001"
         private const val FREEZE_FRAME_AT = 125.0
         private val SUPPORTED = setOf(0x01, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x1C, 0x1F, 0x20, 0x33)
     }

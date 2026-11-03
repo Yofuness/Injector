@@ -1,13 +1,15 @@
 package dev.johann.injector
 
 import android.content.Context
-import dev.johann.injector.connection.ConnectionManager
 import dev.johann.injector.codes.CodesController
+import dev.johann.injector.connection.ConnectionManager
 import dev.johann.injector.data.InjectorDatabase
+import dev.johann.injector.data.SettingsRepository
 import dev.johann.injector.export.CsvExporter
 import dev.johann.injector.fillups.FillUpRepository
 import dev.johann.injector.vcds.VcdsImporter
-import dev.johann.injector.data.SettingsRepository
+import dev.johann.injector.vehicles.VehicleRepository
+import dev.johann.injector.vehicles.VinLookup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,9 +19,11 @@ class AppContainer(context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsRepository(context)
     val database = InjectorDatabase.create(context)
-    val connection = ConnectionManager(context, settings, database.drives(), scope)
+    val vehicles = VehicleRepository(database.vehicles(), settings, scope)
+    val connection = ConnectionManager(context, settings, database.drives(), vehicles, scope)
     val codes = CodesController(connection::liveSession, scope)
-    val fillUps = FillUpRepository(database.fillUps(), database.drives(), settings, scope)
+    val fillUps = FillUpRepository(database.fillUps(), database.drives(), vehicles, scope)
     val exporter = CsvExporter(database)
-    val vcds = VcdsImporter(database.drives(), settings, fillUps)
+    val vcds = VcdsImporter(database.drives(), vehicles, fillUps)
+    val vinLookup = VinLookup()
 }

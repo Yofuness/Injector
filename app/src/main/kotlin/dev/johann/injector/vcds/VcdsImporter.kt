@@ -8,7 +8,7 @@ import dev.johann.injector.core.vcds.VcdsLogParser
 import dev.johann.injector.core.vcds.VcdsModelFit
 import dev.johann.injector.core.vcds.VcdsModelFitter
 import dev.johann.injector.data.DriveDao
-import dev.johann.injector.data.SettingsRepository
+import dev.johann.injector.vehicles.VehicleRepository
 import dev.johann.injector.fillups.FillUpRepository
 import java.time.ZoneId
 
@@ -21,9 +21,10 @@ sealed interface VcdsImport {
 }
 
 /** Reads a VCDS log, decides how it can be used, and applies the result on request. */
+/** Applies to the active vehicle: the VCDS log is from whichever car is selected. */
 class VcdsImporter(
     private val dao: DriveDao,
-    private val settings: SettingsRepository,
+    private val vehicles: VehicleRepository,
     private val fillUps: FillUpRepository,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) {
@@ -34,25 +35,27 @@ class VcdsImporter(
             val startMillis = start.atZone(zone()).toInstant().toEpochMilli()
             val seconds = table.injection()?.seconds?.lastOrNull() ?: 0.0
             val margin = 2 * 60_000L
-            val samples = dao.samplesBetween(startMillis - margin, startMillis + (seconds * 1000).toLong() + margin, listOf("rpm", "load", "maf"))
+            val vehicleId = vehicles.current().id
+            val samples = dao.samplesBetween(startMillis - margin, startMillis + (seconds * 1000).toLong() + margin, listOf("rpm", "load", "maf"), vehicleId)
             if (samples.count { it.key == "rpm" } >= 10) startMillis to samples.map { Sample(it.key, it.value, it.atMillis) } else null
         }
         if (overlap != null) {
             return VcdsImport.SameDrive(VcdsCalibration.calibrate(VcdsLogParser.parse(csv), overlap.first, overlap.second))
         }
-        return VcdsImport.Standalone(VcdsModelFitter.fit(table, settings.current().obdPids))
+        return VcdsImport.Standalone(VcdsModelFitter.fit(table, vehicles.current().pidSet))
     }
 
     suspend fun apply(import: VcdsImport, now: Long = System.currentTimeMillis()) {
+        val id = vehicles.current().id
         when (import) {
-            is VcdsImport.SameDrive -> applySameDrive(import.result, now)
-            is VcdsImport.Standalone -> applyStandalone(import.fit)
+            is VcdsImport.SameDrive -> applySameDrive(id, import.result, now)
+            is VcdsImport.Standalone -> applyStandalone(id, import.fit)
         }
-        fillUps.relearn()
+        fillUps.relearn(id)
     }
 
-    private suspend fun applySameDrive(result: VcdsCalibrationResult, now: Long) {
-        settings.update {
+    private suspend fun applySameDrive(id: Long, result: VcdsCalibrationResult, now: Long) {
+        vehicles.update(id) {
             it.copy(
                 loadRpmScale = if (result.useBlend) result.blendLoadCoef!! else result.loadRpmScale,
                 mafCoef = if (result.useBlend) result.blendMafCoef else null,
@@ -63,21 +66,21 @@ class VcdsImporter(
         }
     }
 
-    private suspend fun applyStandalone(fit: VcdsModelFit) {
+    private suspend fun applyStandalone(id: Long, fit: VcdsModelFit) {
         val info = "%s from %.0f min · ±%.2f L/h".format(
             fit.model.features.joinToString(" + ") { it.name.lowercase() } + " + rpm", fit.minutes, fit.holdoutRmseLph,
         )
-        settings.update { it.copy(vcdsModel = fit.model.serialize(), vcdsModelInfo = info) }
-        backfill()
+        vehicles.update(id) { it.copy(vcdsModel = fit.model.serialize(), vcdsModelInfo = info) }
+        backfill(id)
     }
 
     /**
      * Re-runs every logged drive through the new model, so fill-ups can compare it with load × RPM
      * on tanks that were driven before the model existed.
      */
-    suspend fun backfill() {
-        val params = settings.current().fuelParams
-        for (drive in dao.drives()) {
+    suspend fun backfill(vehicleId: Long) {
+        val params = vehicles.get(vehicleId)?.fuelParams ?: return
+        for (drive in dao.drives(vehicleId)) {
             // Older drives polled boost only every 5 s; hold readings a bit longer so the model
             // doesn't drop out between them and under-count.
             val tracker = FuelTracker(params, staleMillis = 6_000)

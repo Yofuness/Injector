@@ -2,6 +2,7 @@ package dev.johann.injector.core.elm
 
 import dev.johann.injector.core.obd.ObdMessages
 import dev.johann.injector.core.obd.SupportedPids
+import dev.johann.injector.core.obd.Vin
 
 /** What the adapter and ECU turned out to support. */
 data class ElmSetup(
@@ -17,6 +18,8 @@ data class ElmSetup(
     val log: List<String>,
     /** PID 4F byte D × 10: the MAP range the ECU claims for PID 0B, if it reports one. */
     val mapMaxKpa: Int? = null,
+    /** From mode 09 PID 02; null when the ECU doesn't offer it (common before ~2005). */
+    val vin: String? = null,
 )
 
 class AdapterNotRespondingException(message: String) : Exception(message)
@@ -47,11 +50,12 @@ class ElmInitializer(private val elm: Elm327) {
 
         val supported = discoverPids(first0100)
         val mapMax = if (0x4F in supported) readMapMax() else null
+        val vin = readVin()
         val suffix = (send("01001") as? ElmReply.Data)
             ?.let { ObdMessages.mode01Data(ObdMessages.parse(it.lines), 0x00) } != null
         note("Response-count suffix ${if (suffix) "supported" else "not supported"}")
 
-        return ElmSetup(version, protocol, protocolName, supported, suffix, adaptiveTiming, log.toList(), mapMax)
+        return ElmSetup(version, protocol, protocolName, supported, suffix, adaptiveTiming, log.toList(), mapMax, vin)
     }
 
     private suspend fun reset(): String {
@@ -98,6 +102,25 @@ class ElmInitializer(private val elm: Elm327) {
         val d = ObdMessages.mode01Data(ObdMessages.parse(reply.lines), 0x4F)?.getOrNull(3) ?: return null
         note("PID 4F: MAP range ${d * 10} kPa")
         return (d * 10).takeIf { it > 0 }
+    }
+
+    /** Mode 09: only asks for the VIN if PID 02 is flagged, so older ECUs cost one request. */
+    private suspend fun readVin(): String? {
+        val bitmap = (send("0900") as? ElmReply.Data)?.let { reply ->
+            ObdMessages.parse(reply.lines).firstOrNull { it.size >= 6 && it[0] == 0x49 && it[1] == 0x00 }?.copyOfRange(2, 6)
+        }
+        if (bitmap == null) {
+            note("VIN: not offered (no mode 09)")
+            return null
+        }
+        if (0x02 !in SupportedPids.decode(0x00, bitmap)) {
+            note("VIN: not offered (mode 09 without PID 02)")
+            return null
+        }
+        val reply = send("0902", 5_000) as? ElmReply.Data
+        val vin = reply?.let { Vin.parse(ObdMessages.parse(it.lines)) }
+        note(vin?.let { "VIN: $it" } ?: "VIN: unreadable reply")
+        return vin
     }
 
     private suspend fun pidBitmap(base: Int, timeoutMillis: Long): IntArray? {

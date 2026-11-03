@@ -1,5 +1,6 @@
 package dev.johann.injector
 
+import dev.johann.injector.vehicles.VehicleRepository
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -64,14 +65,15 @@ class VcdsImporterTest {
         })
 
         val settings = SettingsRepository(context)
-        settings.update { it.copy(fuelCorrection = 1.2, vcdsCalibratedAt = 0) }
-        val importer = VcdsImporter(db.drives(), settings, FillUpRepository(db.fillUps(), db.drives(), settings, scope)) { zone }
+        val vehicles = VehicleRepository(db.vehicles(), settings, scope)
+        vehicles.update(1) { it.copy(fuelCorrection = 1.2, vcdsCalibratedAt = 0) }
+        val importer = VcdsImporter(db.drives(), vehicles, FillUpRepository(db.fillUps(), db.drives(), vehicles, scope)) { zone }
         val import = importer.analyse(csv)
         assertTrue("app logged the same drive: $import", import is VcdsImport.SameDrive)
         assertEquals(3_000.0, (import as VcdsImport.SameDrive).result.clockOffsetMillis.toDouble(), 300.0)
 
         importer.apply(import, now = 42)
-        val s = settings.current()
+        val s = vehicles.current()
         assertTrue("scale moved from default", s.loadRpmScale != FuelModelParams.DEFAULT_LOAD_RPM_SCALE)
         assertNull(s.mafCoef)
         assertEquals(1.0, s.fuelCorrection, 0.0)
@@ -109,14 +111,15 @@ class VcdsImporterTest {
         })
 
         val settings = SettingsRepository(context)
-        settings.update { it.copy(obdPids = setOf(0x04, 0x0C, 0x0D, 0x10, 0x0B), vcdsModel = null, useVcds = false) }
-        val importer = VcdsImporter(db.drives(), settings, FillUpRepository(db.fillUps(), db.drives(), settings, scope))
+        val vehicles = VehicleRepository(db.vehicles(), settings, scope)
+        vehicles.update(1) { it.copy(obdPids = "4,11,12,13,16", vcdsModel = null, useVcds = false) }
+        val importer = VcdsImporter(db.drives(), vehicles, FillUpRepository(db.fillUps(), db.drives(), vehicles, scope))
         val import = importer.analyse(csv)
         assertTrue("standalone: $import", import is VcdsImport.Standalone)
         assertTrue((import as VcdsImport.Standalone).fit.holdoutR2 > 0.9)
 
         importer.apply(import)
-        val s = settings.current()
+        val s = vehicles.current()
         assertTrue(s.vcdsModel != null && s.vcdsModelInfo != null)
         assertTrue("no tanks yet, so the measured model is shown", s.useVcds)
         val backfilled = db.drives().drives().single().vcdsLiters!!

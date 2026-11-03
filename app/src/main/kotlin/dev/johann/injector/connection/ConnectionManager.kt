@@ -3,7 +3,13 @@ package dev.johann.injector.connection
 import android.content.Context
 import dev.johann.injector.DebugLog
 import dev.johann.injector.core.boost.BoostEstimator
+import dev.johann.injector.core.elm.ElmSetup
 import dev.johann.injector.core.elm.SessionLog
+import dev.johann.injector.core.obd.Vin
+import dev.johann.injector.core.vehicles.VehicleMatch
+import dev.johann.injector.core.vehicles.VehicleMatcher
+import dev.johann.injector.data.VehicleEntity
+import dev.johann.injector.vehicles.VehicleRepository
 import dev.johann.injector.core.elm.SessionRecorder
 import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.fuel.FuelTracker
@@ -51,6 +57,7 @@ class ConnectionManager(
     private val context: Context,
     private val settings: SettingsRepository,
     private val dao: DriveDao,
+    private val vehicles: VehicleRepository,
     private val scope: CoroutineScope,
     /** Shorter and briefer than both of these and the drive is discarded (code scans, false starts). */
     private val minDriveKm: Double = 0.5,
@@ -76,19 +83,31 @@ class ConnectionManager(
     /** Readings left out because they never change on this car (e.g. a diesel's "throttle"). */
     val skipped: StateFlow<Set<String>> = _skipped.asStateFlow()
 
+    private val _newVehicle = MutableStateFlow<VehicleEntity?>(null)
+
+    /** A vehicle created for a VIN nobody had; the UI asks for a name, then clears it. */
+    val newVehicle: StateFlow<VehicleEntity?> = _newVehicle.asStateFlow()
+
+    fun dismissNewVehicle() {
+        _newVehicle.value = null
+    }
+
     private var job: Job? = null
 
     @Volatile
     private var session: ObdSession? = null
 
-    override fun connect() {
+    override fun connect() = connect(carAddress = null)
+
+    /** @param carAddress the car stereo whose presence started this drive, a hint for which car it is. */
+    fun connect(carAddress: String?) {
         if (job?.isActive == true) {
             DebugLog.i("Connection", "connect ignored: a session is already running (${_state.value::class.simpleName})")
             return
         }
         // Set before launching so callers waiting on state never see the previous run's result.
         _state.value = SessionState.Connecting("")
-        job = scope.launch { runSession(settings.current()) }
+        job = scope.launch { runSession(settings.current(), carAddress) }
     }
 
     /** The live session, connecting first if needed. Throws with a user-facing message on failure. */
@@ -109,7 +128,12 @@ class ConnectionManager(
         job?.cancel()
     }
 
-    private suspend fun runSession(config: AppSettings) {
+    private suspend fun runSession(config: AppSettings, carAddress: String?) {
+        // Best guess before talking to the ECU: the car whose stereo started the drive, else the
+        // active one. Its saved protocol saves the slow search; the VIN may still correct it.
+        val known = vehicles.list()
+        val expected = carAddress?.let { a -> known.firstOrNull { it.carBluetoothAddress.equals(a, ignoreCase = true) } }
+            ?: vehicles.current()
         val transport = try {
             transportFor(config)
         } catch (e: IllegalStateException) {
@@ -117,25 +141,27 @@ class ConnectionManager(
             _state.value = SessionState.Failed(e.message ?: "Not configured")
             return
         }
-        DebugLog.i("Connection", "session starting: ${transport.description}, saved protocol ${config.savedProtocol ?: "none"}")
+        DebugLog.i("Connection", "session starting: ${transport.description}, expecting ${expected.name}, saved protocol ${expected.savedProtocol ?: "none"}")
         val recorderFile = if (config.recordSessions) newSessionLogFile() else null
         val recorderWriter = recorderFile?.bufferedWriter()?.apply { appendLine(SessionLog.HEADER) }
         val recorder = recorderWriter?.let { w -> SessionRecorder { w.appendLine(SessionLog.format(it)) } }
 
-        val skip = staticKeys(dao, transport.description)
+        val skip = staticKeys(dao, transport.description, expected.id)
         _skipped.value = skip
         if (skip.isNotEmpty()) DebugLog.i("Connection", "not polling (never changes on this car): ${skip.joinToString()}")
-        val session = ObdSession(transport, config.savedProtocol, recorder, skipKeys = skip).also { session = it }
+        val session = ObdSession(transport, expected.savedProtocol, recorder, skipKeys = skip).also { session = it }
         val buffer = SampleBuffer(dao)
         val historyBuffer = mutableMapOf<String, ArrayDeque<Sample>>()
         _latest.value = emptyMap()
         _history.value = emptyMap()
         _fuel.value = null
-        val fuel = FuelTracker(config.fuelParams, speedFactor = config.speedPidFactor)
-        val boost = BoostEstimator(initialVe = config.boostVe)
+        // Per-car state, set up once onSetup knows which vehicle this is.
+        var vehicle = expected
+        var fuel = FuelTracker(expected.fuelParams, speedFactor = expected.speedPidFactor)
+        var boost = BoostEstimator(initialVe = expected.boostVe)
         val derived = mutableMapOf<String, Sample>()
         val gps = if (config.useGps) GpsTracker(context) else null
-        var verdictSaved = config.loadVerdict != LoadVerdict.UNKNOWN
+        var verdictSaved = expected.verdict != LoadVerdict.UNKNOWN
 
         fun remember(sample: Sample) {
             synchronized(historyBuffer) {
@@ -170,11 +196,19 @@ class ConnectionManager(
         try {
             val end = session.run(
                 onSetup = { setup ->
-                    settings.update { it.copy(savedProtocol = setup.protocol, obdPids = setup.supportedPids) }
+                    vehicle = resolveVehicle(setup.vin, carAddress, expected, setup)
+                    fuel = FuelTracker(vehicle.fuelParams, speedFactor = vehicle.speedPidFactor)
+                    boost = BoostEstimator(initialVe = vehicle.boostVe)
+                    verdictSaved = vehicle.verdict != LoadVerdict.UNKNOWN
                     gps?.let { withContext(Dispatchers.Main) { it.start() } }
                     buffer.startedAt = System.currentTimeMillis()
                     buffer.driveId = dao.insertDrive(
-                        DriveEntity(startedAt = buffer.startedAt, transport = transport.description, protocol = setup.protocol),
+                        DriveEntity(
+                            vehicleId = vehicle.id,
+                            startedAt = buffer.startedAt,
+                            transport = transport.description,
+                            protocol = setup.protocol,
+                        ),
                     )
                 },
                 onSample = { sample ->
@@ -208,7 +242,7 @@ class ConnectionManager(
                     if (!verdictSaved && fuel.loadCheck.verdict != LoadVerdict.UNKNOWN) {
                         verdictSaved = true
                         val verdict = fuel.loadCheck.verdict
-                        settings.update { it.copy(loadVerdict = verdict) }
+                        vehicles.update(vehicle.id) { it.copy(loadVerdict = verdict.name) }
                         fuel.params = fuel.params.copy(preferMaf = verdict == LoadVerdict.BROKEN)
                         DebugLog.i("Fuel", "engine load check: $verdict")
                     }
@@ -223,7 +257,7 @@ class ConnectionManager(
                 gps?.let { withContext(Dispatchers.Main) { it.stop() } }
                 if (boost.learnedVeSamples >= 10) {
                     val ve = boost.ve
-                    settings.update { it.copy(boostVe = ve) }
+                    vehicles.update(vehicle.id) { it.copy(boostVe = ve) }
                     DebugLog.i("Boost", "volumetric efficiency %.2f from %d full-load moments".format(ve, boost.learnedVeSamples))
                 }
                 buffer.driveId?.let {
@@ -238,7 +272,7 @@ class ConnectionManager(
                     dao.endDrive(
                         it, endedAt, endReason(session.state.value),
                         fuelLiters = f?.tripLiters, distanceKm = f?.rawTripKm,
-                        correction = config.fuelCorrection, gpsKm = gps?.km,
+                        correction = vehicle.fuelCorrection, gpsKm = gps?.km,
                         loadLiters = f?.rawLoadLiters, vcdsLiters = f?.rawVcdsLiters,
                     )
                 }
@@ -248,6 +282,42 @@ class ConnectionManager(
                 }
             }
         }
+    }
+
+    /**
+     * Which vehicle this drive belongs to (see [VehicleMatcher]); creates one for an unknown
+     * VIN. Saves what this connect learned onto it and makes it the active vehicle.
+     */
+    private suspend fun resolveVehicle(vin: String?, carAddress: String?, expected: VehicleEntity, setup: ElmSetup): VehicleEntity {
+        val id = when (val m = VehicleMatcher.match(vin, carAddress, expected.id, vehicles.known())) {
+            is VehicleMatch.Existing -> {
+                if (m.learnVin && vin != null) {
+                    val info = Vin.decode(vin)
+                    vehicles.update(m.id) {
+                        it.copy(vin = vin, make = it.make ?: info.maker, model = it.model ?: info.modelName, modelYear = it.modelYear ?: info.modelYear)
+                    }
+                    DebugLog.i("Vehicles", "learned the VIN of vehicle ${m.id}: $vin")
+                }
+                m.id
+            }
+            is VehicleMatch.New -> {
+                val created = vehicles.create(NEW_VEHICLE_NAME, m.vin)
+                DebugLog.i("Vehicles", "new car (VIN ${m.vin}): created vehicle $created")
+                created
+            }
+        }
+        vehicles.update(id) {
+            it.copy(
+                savedProtocol = setup.protocol,
+                obdPids = VehicleEntity.pidsToString(setup.supportedPids),
+                lastSeenAt = System.currentTimeMillis(),
+            )
+        }
+        vehicles.setActive(id)
+        val resolved = checkNotNull(vehicles.get(id))
+        if (resolved.name == NEW_VEHICLE_NAME) _newVehicle.value = resolved
+        if (id != expected.id) DebugLog.i("Vehicles", "this is ${resolved.name}, not ${expected.name}")
+        return resolved
     }
 
     private fun endReason(state: SessionState) = when (state) {
@@ -294,14 +364,17 @@ class ConnectionManager(
     }
 
     companion object {
+        /** Name given to a vehicle created for an unknown VIN, until it's renamed. */
+        const val NEW_VEHICLE_NAME = "New vehicle"
+
         /**
-         * Slow PIDs that reported one single value across at least 3 of the last 5 drives on this
-         * adapter. One drive isn't enough: a warm engine's coolant can sit on 88 °C for a whole
+         * Slow PIDs that reported one single value across at least 3 of the vehicle's last 5
+         * drives on this adapter. One drive isn't enough: a warm engine's coolant can sit on 88 °C for a whole
          * trip. Other adapters (the demo car) don't count: their values say nothing about this car.
          */
-        suspend fun staticKeys(dao: DriveDao, transport: String): Set<String> {
+        suspend fun staticKeys(dao: DriveDao, transport: String, vehicleId: Long): Set<String> {
             val candidates = Pids.all.filter { it.rate == PollRate.SLOW }.map { it.key }
-            return dao.recentVariety(candidates, transport)
+            return dao.recentVariety(candidates, transport, vehicleId)
                 .filter { it.distinctValues == 1 && it.drives >= 3 && it.samples >= 30 }
                 .map { it.key }
                 .toSet()

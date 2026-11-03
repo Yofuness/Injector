@@ -34,6 +34,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "1536m"
+                // RealDatabaseMigrationTest runs only when pointed at a copied phone database.
+                System.getProperty("injector.realDb")?.let { db -> it.systemProperty("injector.realDb", db) }
                 // Robolectric pokes at FileDescriptor internals, which JDK 17+ hides by default.
                 it.jvmArgs(
                     "--add-opens=java.base/java.io=ALL-UNNAMED",

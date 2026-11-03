@@ -11,6 +11,11 @@ import dev.johann.injector.core.dtc.Monitor
 import dev.johann.injector.core.fuel.LoadVerdict
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
+import dev.johann.injector.data.VehicleDriveStats
+import dev.johann.injector.data.VehicleEntity
+import dev.johann.injector.ui.vehicles.LookupState
+import dev.johann.injector.ui.vehicles.VehicleDetailsScreen
+import dev.johann.injector.ui.vehicles.VehiclesScreen
 import dev.johann.injector.fillups.FillUpOverview
 import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.vcds.VcdsHowToScreen
@@ -57,7 +62,8 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w412dp-h2400dp-xxhdpi")
     fun connectionBluetooth() = capture("connection_bluetooth") {
         ConnectionScreen(
-            settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B", savedProtocol = "3"),
+            settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B"),
+            vehicle = VehicleEntity(id = 1, name = "My Jetta", make = "Volkswagen", model = "Jetta (Mk4)", modelYear = 2004, savedProtocol = "3"),
             bondedDevices = listOf(BondedDevice("OBDII", "00:1D:A5:68:98:8B"), BondedDevice("CAR-BT", "41:42:43:44:45:46")),
             state = FakeData.live,
             stats = FakeData.stats,
@@ -108,9 +114,11 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w412dp-h1700dp-xxhdpi")
     fun settingsDemo() = capture("settings_demo") {
         ConnectionScreen(
-            settings = AppSettings(
-                kind = TransportKind.DEMO, loadVerdict = LoadVerdict.OK, fuelCorrection = 1.042, carName = "MDI BT", carAddress = "41:42:43:44:45:46",
-                obdPids = setOf(0x04, 0x0C), vcdsModel = "AIR|-3.1|0.4|0.041", vcdsModelInfo = "air + rpm from 26 min · ±0.31 L/h",
+            settings = AppSettings(kind = TransportKind.DEMO),
+            vehicle = VehicleEntity(
+                id = 1, name = "My Jetta", loadVerdict = LoadVerdict.OK.name, fuelCorrection = 1.042,
+                carBluetoothName = "MDI BT", carBluetoothAddress = "41:42:43:44:45:46",
+                obdPids = "4,12", vcdsModel = "AIR|-3.1|0.4|0.041", vcdsModelInfo = "air + rpm from 26 min · ±0.31 L/h",
             ),
             bondedDevices = emptyList(),
             state = SessionState.Idle,
@@ -157,6 +165,40 @@ class ScreenshotTest {
         DashboardScreen(
             FakeData.live, latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, 5.3, {}, {}, {},
             tiles = DashboardLayout.parse("boost:GAUGE,rpm:GAUGE,map:NUMBER,maf:GRAPH"),
+        )
+    }
+
+    private val jetta = VehicleEntity(
+        id = 1, name = "My Jetta", vin = "3VWSE69M74M000001", make = "Volkswagen", model = "Jetta", modelYear = 2004,
+        engine = "BEW 1.9 L diesel turbo", displacementCc = 1896, cylinders = 4, fuelType = "Diesel", detailsJson = "{}",
+        savedProtocol = "3", obdPids = "1,4,5,11,12,13,15,16,17,28,29,32,33,36,64,79", fuelCorrection = 1.042,
+        loadVerdict = "OK", boostVe = 0.92, carBluetoothName = "XFW-BT", lastSeenAt = 1_793_659_000_000,
+    )
+
+    @Test fun vehicles() = capture("vehicles") {
+        VehiclesScreen(
+            listOf(jetta, VehicleEntity(id = 2, name = "Mum's Golf", make = "Volkswagen", model = "Golf (Mk5)", modelYear = 2007)),
+            activeId = 1, onOpen = {}, onAdd = {}, onClose = {},
+        )
+    }
+
+    @Test @Config(qualifiers = "w412dp-h2200dp-xxhdpi")
+    fun vehicleDetails() = capture("vehicle_details") {
+        VehicleDetailsScreen(
+            vehicle = jetta,
+            stats = VehicleDriveStats(drives = 14, km = 412.0, millis = 6 * 3_600_000L + 25 * 60_000L, liters = 25.1),
+            fillUps = FakeData.fillUps,
+            isActive = true, canDelete = true, unit = EconomyUnit.L_PER_100KM, lookup = LookupState.Idle,
+            onLookup = {}, onSave = {}, onMakeActive = {}, onCopyVin = {}, onDelete = {}, onClose = {},
+        )
+    }
+
+    @Test fun vehicleDetailsNoVin() = capture("vehicle_details_no_vin") {
+        VehicleDetailsScreen(
+            vehicle = VehicleEntity(id = 2, name = "New vehicle", savedProtocol = "6"),
+            stats = VehicleDriveStats(drives = 0, km = null, millis = null, liters = null),
+            fillUps = null, isActive = false, canDelete = true, unit = EconomyUnit.L_PER_100KM, lookup = LookupState.Idle,
+            onLookup = {}, onSave = {}, onMakeActive = {}, onCopyVin = {}, onDelete = {}, onClose = {},
         )
     }
 }
