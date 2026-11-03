@@ -1,8 +1,9 @@
 # Injector
 
-Android app (Kotlin, Compose, Material 3) that reads an ELM327 Bluetooth clone on a Mk4 Jetta 1.9 TDI
-(manual gearbox, likely K-line). Main goal: fuel economy that learns from fill-ups. Full plan and
-progress: `plan.md`.
+Android app (Kotlin, Compose, Material 3) that reads a cheap ELM327 Bluetooth clone. Johann's car: Mk4
+Jetta 1.9 TDI **BEW** (PD), manual, Stage 4 tune, ISO 9141-2 K-line, no VIN over OBD (unconfirmed).
+Main goal: fuel economy that learns from fill-ups. Full plan, progress and "Needs Johann" list:
+`plan.md`. Parked ideas: `docs/ideas.md`. It works on the real car (connect, auto-start, codes, fuel).
 
 ## Layout
 
@@ -13,10 +14,12 @@ progress: `plan.md`.
   - `dtc/` — `Dtc` (J2012 decode), `DtcParser` (K-line vs CAN told apart by message length parity), `DtcReader` (MIL, modes 03/07/02/04), `DtcDescriptions`
   - `poll/` — `PollScheduler` (FAST round-robin, SLOW every 5 s, drop after 3× NO DATA), `LivePoller` (ECU lost after 30 s)
   - `session/ObdSession` — connect → init → poll; exposes StateFlows
-  - `sim/SimulatedEcuTransport` — fake TDI for Demo mode (K-line, codes, readiness)
+  - `sim/SimulatedEcuTransport` — fake TDI for Demo mode (K-line, codes, readiness, VIN)
+  - `boost/BoostEstimator` — boost in psi; above PID 0B's 255 kPa cap (~22 psi) estimated from MAF/IAT/RPM via the gas law with learned volumetric efficiency
+  - `vehicles/VehicleMatcher` — which vehicle a drive is (VIN → car Bluetooth hint → active); `obd/Vin` parses mode 09 (CAN + K-line) and decodes offline
   - `fuel/` — `FuelModel`, `FuelTracker`, `LoadSanityCheck`, `TankLearning`, `DistanceCalibration`, `GpsDistance`
   - `vcds/` — `VcdsLogParser` (one channel per field, timed by its group's STAMP), `VcdsCalibration` (Y-splitter path: clock alignment by RPM correlation), `VcdsModelFitter` + `VcdsModel` (VCDS-only path: injected quantity from air/boost/rpm, run on OBD units)
-- `app/` — `ConnectionManager` (owns the live session, writes raw samples to Room; `liveSession()` connects on demand), `codes/CodesController` (scan/clear state for the Codes tab), `fillups/FillUpRepository` (relearns correction + distance factors into settings), `background/` (CompanionDeviceService → `DriveService` foreground drive), `export/CsvExporter`, `vcds/VcdsImporter` (picks splitter vs VCDS-only path, backfills past drives), `BluetoothSppTransport`, `data/` (Room, DataStore settings), `ui/` (stateless screens taking plain data).
+- `app/` — `ConnectionManager` (owns the live session, resolves the vehicle in `onSetup`, writes raw samples to Room; `liveSession()` connects on demand), `vehicles/VehicleRepository` (all per-car learning lives on `VehicleEntity`, not settings), `codes/CodesController` (scan/clear state for the Codes tab), `fillups/FillUpRepository` (relearns correction + distance factors onto the active vehicle), `DebugLog` (tag `Injector` in logcat + Settings → Debug → Event log), `background/` (CompanionDeviceService → `DriveService` foreground drive), `export/CsvExporter`, `vcds/VcdsImporter` (picks splitter vs VCDS-only path, backfills past drives), `BluetoothSppTransport`, `data/` (Room, DataStore settings), `ui/` (stateless screens taking plain data).
 - `tools/emulator.sh` — starts ELM327-emulator (venv in `tools/.venv`) on TCP 35000. `JETTA=1` runs `tools/jetta_emulator.py`: stored P0401+P0380, pending P0234, 50 ms reply delay (`ELM_DELAY`). Mode 04 clears codes until restart.
 
 ## Commands
@@ -25,13 +28,17 @@ progress: `plan.md`.
 - Emulator integration test: `JETTA=1 tools/emulator.sh` then `./gradlew :core:test -Delm.emulator=127.0.0.1:35000`
 - Screenshots: `./gradlew :app:recordRoborazziDebug` → `app/src/test/screenshots/*.png` (read the PNGs to review UI)
 - APK: `./gradlew :app:assembleDebug`
-- Install on phone: `adb -s <phone Tailscale IP>:39643 install -r app/build/outputs/apk/debug/app-debug.apk` (wireless; port changes between sessions, check `adb devices`)
+- Install on phone (adb is root/fixed port 5555): `adb connect <phone Tailscale IP>:5555` (Tailscale) or the hotspot gateway `$(ip route | awk '/default/{print $3}'):5555` when the laptop is on the phone's hotspot (much faster), then `adb -s <target> install -r --no-streaming app/build/outputs/apk/debug/app-debug.apk` with a long timeout (Tailscale relay ~1 MB/s). **First check no drive is running** (`adb shell dumpsys activity services dev.johann.injector/.background.DriveService` → no ServiceRecord): installing kills it. Phone unreachable: `sudo -n tailscale file cp <apk> <phone Tailscale name>:` (Taildrop)
+- Live debugging in the car (only when Johann asks): `adb logcat -s Injector`; raw session logs: `adb shell run-as dev.johann.injector ls files/sessions/`; database: `adb exec-out run-as dev.johann.injector cat databases/injector.db` (+ `-wal`, `-shm`)
+- Migration check on a pulled real DB: `./gradlew :app:testDebugUnitTest --tests '*RealDatabaseMigrationTest*' -Dinjector.realDb=/path/injector.db` (data stays out of the repo)
+- Real-drive replay fixtures: `core/src/test/resources/sessions/` (from the session recorder); add new quirks there as regression tests
 
 VCDS logging guide for Johann: `docs/vcds-logging.md`, mirrored in-app by `ui/vcds/VcdsHowTo.kt`. Keep both in step.
 
 ## Rules
 
-- **Phone:** installing builds is fine. Do NOT launch, drive or test the app on the phone unless Johann says so; he tests Bluetooth/on-car himself.
+- **Phone:** installing builds is fine (never mid-drive). Do NOT launch, drive or test the app on the phone unless Johann says so; he tests Bluetooth/on-car himself. Reading logs/DB over adb to debug is fine when he asks.
+- Per-car state goes on `VehicleEntity` (Room v5), app-wide state on `AppSettings`. Schema changes need a migration and a `MigrationTest` update.
 - **No Android emulator** — machine is short on RAM. Test with JVM unit tests, Robolectric, Roborazzi, and ELM327-emulator over TCP.
 - Keep Gradle lean (`-Xmx3g`, 4 workers). Don't raise it.
 - Store raw readings, never only estimates: models must be re-runnable over history.
@@ -39,7 +46,6 @@ VCDS logging guide for Johann: `docs/vcds-logging.md`, mirrored in-app by `ui/vc
 - Never send a bare `\r` to the ELM: it repeats the last command.
 - No DI framework: wire dependencies by hand in `AppContainer`.
 - Comments explain *why* (clone quirks, protocol facts), not what.
-
 - Killing the emulator: `pkill -f "[j]etta_emulator"` (bracket trick, or pkill matches its own shell).
 
 ## Build gotchas
@@ -51,3 +57,5 @@ VCDS logging guide for Johann: `docs/vcds-logging.md`, mirrored in-app by `ui/vc
 - Any text field inside a dialog never idles under Robolectric when screen qualifiers are set; capture those at default size (`TextFieldDialogScreenshotTest`).
 - Clone robustness: `FlakyCloneTransport` + `CloneSoakTest` (core tests) on virtual time.
 - Screenshot tests use `InjectorTheme(dynamicColor = false)` for deterministic colours.
+- Robolectric's main looper runs on a fake clock: tests that wait on `Dispatchers.Main` delays must `idleFor(...)`, not `idle()` (see `DriveServiceTest`).
+- Johann's clone prints `BUS INIT: . . .4100…` on one line (handled in `ElmReply`); PID 11 is stuck at 94.12 % on the BEW (auto-skipped as static).
