@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.session.SessionState
+import dev.johann.injector.connection.BluetoothLink
 import dev.johann.injector.data.AppSettings
 import dev.johann.injector.data.VehicleEntity
 import dev.johann.injector.core.fuel.LoadVerdict
@@ -89,6 +90,8 @@ fun ConnectionScreen(
     onVcdsHowTo: () -> Unit = {},
     /** Recent connection/background events (DebugLog), newest last. */
     eventLog: List<String> = emptyList(),
+    /** The adapter's Bluetooth link from the last connect (Settings → Debug). */
+    adapterLink: BluetoothLink? = null,
     /** Readings not polled because they never change on this car. */
     skippedKeys: Set<String> = emptySet(),
     onCopyEventLog: () -> Unit = {},
@@ -178,6 +181,7 @@ fun ConnectionScreen(
         }
 
         DebugSection(state, stats)
+        adapterLink?.let { BluetoothLinkCard(it) }
         if (skippedKeys.isNotEmpty()) {
             Text(
                 "Not polled, because they never change on this car: " + skippedKeys.joinToString { Readouts.of(it).label },
@@ -409,6 +413,21 @@ private fun EventLogSection(lines: List<String>, onCopy: () -> Unit) {
     }
     if (lines.size > 15) {
         TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all ${lines.size}") }
+    }
+}
+
+@Composable
+private fun BluetoothLinkCard(link: BluetoothLink) {
+    Text("Bluetooth link", style = MaterialTheme.typography.titleSmall)
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            link.rows.forEach { (label, value) ->
+                Row {
+                    Text(label, Modifier.weight(0.4f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(value, Modifier.weight(0.6f), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 

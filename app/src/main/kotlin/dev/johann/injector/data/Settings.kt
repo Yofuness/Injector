@@ -36,6 +36,8 @@ data class AppSettings(
     val useGps: Boolean = false,
     /** Vehicle the app shows and logs to unless a connect identifies another. */
     val activeVehicleId: Long = 1,
+    /** How the last Bluetooth connect to the adapter went (BluetoothLink, serialised). */
+    val adapterLink: String? = null,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
@@ -54,6 +56,7 @@ class SettingsRepository(context: Context) {
         val useGps = booleanPreferencesKey("use_gps")
         val activeVehicle = longPreferencesKey("active_vehicle")
         val vehiclesMigrated = booleanPreferencesKey("vehicles_migrated")
+        val adapterLink = stringPreferencesKey("adapter_link")
     }
 
     /** Per-car keys from before vehicles existed (schema 4); read once to seed vehicle 1. */
@@ -92,6 +95,7 @@ class SettingsRepository(context: Context) {
             p[Keys.economyUnit] = new.economyUnit.name
             p[Keys.useGps] = new.useGps
             p[Keys.activeVehicle] = new.activeVehicleId
+            p.setOrRemove(Keys.adapterLink, new.adapterLink)
         }
     }
 
@@ -150,6 +154,7 @@ class SettingsRepository(context: Context) {
             economyUnit = enumOr(this[Keys.economyUnit], defaults.economyUnit),
             useGps = this[Keys.useGps] ?: defaults.useGps,
             activeVehicleId = this[Keys.activeVehicle] ?: defaults.activeVehicleId,
+            adapterLink = this[Keys.adapterLink],
         )
     }
 

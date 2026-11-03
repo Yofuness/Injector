@@ -53,7 +53,8 @@ class BluetoothSppTransport(
                 s.connect()
                 socket = s
                 connectedVia = name
-                DebugLog.i("Bluetooth", "connected to $address via $name")
+                link = describe(device, s, name)
+                DebugLog.i("Bluetooth", "connected to $address via $name; " + link!!.rows.joinToString(", ") { "${it.first}: ${it.second}" })
                 return s.inputStream to s.outputStream
             } catch (e: IOException) {
                 DebugLog.w("Bluetooth", "$name failed", e)
@@ -67,6 +68,27 @@ class BluetoothSppTransport(
     /** How the last connect succeeded, for the debug screen and session logs. */
     var connectedVia: String? = null
         private set
+
+    /** Details of the last successful link, for Settings → Debug. */
+    var link: BluetoothLink? = null
+        private set
+
+    @SuppressLint("MissingPermission", "DiscouragedPrivateApi")
+    private fun describe(device: BluetoothDevice, socket: BluetoothSocket, method: String) = BluetoothLink.describe(
+        name = runCatching { device.name }.getOrNull() ?: address,
+        address = address,
+        deviceType = runCatching { device.type }.getOrDefault(0),
+        classOfDevice = runCatching { device.bluetoothClass?.deviceClass }.getOrNull(),
+        method = method,
+        // Not public API; fine to miss on builds that hide it.
+        channel = runCatching {
+            BluetoothSocket::class.java.getDeclaredField("mPort").apply { isAccessible = true }.getInt(socket).takeIf { it > 0 }
+        }.getOrNull(),
+        maxTxBytes = runCatching { socket.maxTransmitPacketSize }.getOrNull()?.takeIf { it > 0 },
+        maxRxBytes = runCatching { socket.maxReceivePacketSize }.getOrNull()?.takeIf { it > 0 },
+        services = runCatching { device.uuids?.map { it.uuid.toString() } }.getOrNull().orEmpty(),
+        atMillis = System.currentTimeMillis(),
+    )
 
     /**
      * Cheap clones vary in what their Bluetooth stack accepts: secure SPP works on most, some

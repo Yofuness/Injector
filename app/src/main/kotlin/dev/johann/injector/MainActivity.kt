@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johann.injector.background.CarAssociation
+import dev.johann.injector.connection.BluetoothLink
 import dev.johann.injector.connection.ConnectedBluetooth
 import dev.johann.injector.connection.LiveDataSource
 import dev.johann.injector.background.DriveService
@@ -390,6 +391,7 @@ private fun InjectorRoot(container: AppContainer) {
                 onImportVcds = { vcdsLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
                 onVcdsHowTo = { vcdsHowTo = true },
                 eventLog = eventLog,
+                adapterLink = BluetoothLink.parse(settings.adapterLink),
                 skippedKeys = skipped,
                 onCopyEventLog = {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)

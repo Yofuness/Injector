@@ -59,7 +59,7 @@ class ScreenshotTest {
         DashboardScreen(SessionState.Failed("No ECU answered 0100. Is the ignition on?"), emptyMap(), emptyMap(), emptyList(), null, EconomyUnit.L_PER_100KM, null, {}, {}, {})
     }
 
-    @Test @Config(qualifiers = "w412dp-h2400dp-xxhdpi")
+    @Test @Config(qualifiers = "w412dp-h2800dp-xxhdpi")
     fun connectionBluetooth() = capture("connection_bluetooth") {
         ConnectionScreen(
             settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B"),
@@ -69,6 +69,11 @@ class ScreenshotTest {
             stats = FakeData.stats,
             onSettingsChange = {},
             onRequestBluetoothPermission = {},
+            adapterLink = dev.johann.injector.connection.BluetoothLink.describe(
+                name = "OBDII", address = "01:23:45:67:89:BA", deviceType = 1, classOfDevice = 0x1F00, method = "secure SPP",
+                channel = 2, maxTxBytes = 990, maxRxBytes = 990, services = listOf("00001101-0000-1000-8000-00805f9b34fb"),
+                atMillis = 1_793_659_000_000,
+            ),
             eventLog = listOf(
                 "17:02:11 [Car] car Bluetooth appeared (presence event 2)",
                 "17:02:11 [Service] start: CAR_PRESENT (drive running: false)",

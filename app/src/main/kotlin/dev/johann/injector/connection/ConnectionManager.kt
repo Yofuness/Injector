@@ -196,6 +196,9 @@ class ConnectionManager(
         try {
             val end = session.run(
                 onSetup = { setup ->
+                    (transport as? BluetoothSppTransport)?.link?.let { link ->
+                        settings.update { it.copy(adapterLink = link.serialize()) }
+                    }
                     vehicle = resolveVehicle(setup.vin, carAddress, expected, setup)
                     fuel = FuelTracker(vehicle.fuelParams, speedFactor = vehicle.speedPidFactor)
                     boost = BoostEstimator(initialVe = vehicle.boostVe)
