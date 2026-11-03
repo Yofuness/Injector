@@ -100,7 +100,8 @@ fun DashboardScreen(
         }
         items(visible, key = { it.key }) { tile ->
             Column {
-                ReadingTile(tile, latest[tile.key], history[tile.key].orEmpty())
+                val estimated = tile.key == LiveDataSource.BOOST_KEY && (latest[LiveDataSource.BOOST_ESTIMATED_KEY]?.value ?: 0.0) > 0.5
+                ReadingTile(tile, latest[tile.key], history[tile.key].orEmpty(), estimated)
                 if (editing) {
                     TileControls(
                         tile,
@@ -129,8 +130,11 @@ fun DashboardScreen(
 }
 
 /** Keys the ECU delivers: what's being polled, or whatever has arrived. */
-fun availableKeys(stats: List<PollStats>, latest: Map<String, Sample>): List<String> =
-    Readouts.sorted(stats.filterNot { it.disabled }.map { it.key }.ifEmpty { latest.keys.toList() })
+fun availableKeys(stats: List<PollStats>, latest: Map<String, Sample>): List<String> {
+    val polled = stats.filterNot { it.disabled }.map { it.key }.ifEmpty { latest.keys.filterNot { it == LiveDataSource.BOOST_ESTIMATED_KEY } }
+    // Boost is derived from intake pressure, so it's available wherever MAP is.
+    return Readouts.sorted(if ("map" in polled) (polled + LiveDataSource.BOOST_KEY).distinct() else polled)
+}
 
 @Composable
 private fun TileControls(
@@ -243,12 +247,17 @@ private fun FuelTile(fuel: FuelSnapshot?, unit: EconomyUnit, tankLPer100Km: Doub
 }
 
 @Composable
-private fun ReadingTile(tile: TileConfig, sample: Sample?, history: List<Sample>) {
+private fun ReadingTile(tile: TileConfig, sample: Sample?, history: List<Sample>, estimated: Boolean = false) {
     val readout = Readouts.of(tile.key)
-    val value = sample?.let { readout.format(it.value) } ?: "–"
+    // "~" and "(est.)": above the OBD cap the value comes from air flow, not the sensor.
+    val value = sample?.let { (if (estimated) "~" else "") + readout.format(it.value) } ?: "–"
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(16.dp).height(TILE_CONTENT_HEIGHT)) {
-            Text(readout.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                readout.label + if (estimated) " (est.)" else "",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (estimated) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             when (tile.style) {
                 TileStyle.GAUGE -> Gauge(sample?.value, readout, value, Modifier.fillMaxWidth().weight(1f))
                 TileStyle.NUMBER -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {

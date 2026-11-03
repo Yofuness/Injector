@@ -2,6 +2,7 @@ package dev.johann.injector.connection
 
 import android.content.Context
 import dev.johann.injector.DebugLog
+import dev.johann.injector.core.boost.BoostEstimator
 import dev.johann.injector.core.elm.SessionLog
 import dev.johann.injector.core.elm.SessionRecorder
 import dev.johann.injector.core.fuel.FuelSnapshot
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -130,6 +132,8 @@ class ConnectionManager(
         _history.value = emptyMap()
         _fuel.value = null
         val fuel = FuelTracker(config.fuelParams, speedFactor = config.speedPidFactor)
+        val boost = BoostEstimator(initialVe = config.boostVe)
+        val derived = mutableMapOf<String, Sample>()
         val gps = if (config.useGps) GpsTracker(context) else null
         var verdictSaved = config.loadVerdict != LoadVerdict.UNKNOWN
 
@@ -153,7 +157,7 @@ class ConnectionManager(
                     }
                 }
             }
-            launch { session.latest.collect { _latest.value = it } }
+            launch { session.latest.collect { _latest.value = it + synchronized(derived) { derived.toMap() } } }
             launch { session.stats.collect { _stats.value = it } }
             launch {
                 while (true) {
@@ -176,6 +180,18 @@ class ConnectionManager(
                 onSample = { sample ->
                     buffer.add(sample)
                     remember(sample)
+                    boost.onSample(sample)?.let { b ->
+                        val psi = Sample(LiveDataSource.BOOST_KEY, b.psi, b.atMillis)
+                        val flag = Sample(LiveDataSource.BOOST_ESTIMATED_KEY, if (b.estimated) 1.0 else 0.0, b.atMillis)
+                        synchronized(derived) {
+                            derived[psi.key] = psi
+                            derived[flag.key] = flag
+                        }
+                        _latest.update { it + (psi.key to psi) + (flag.key to flag) }
+                        buffer.add(psi)
+                        if (b.estimated) buffer.add(Sample("boost_est_kpa", b.absoluteKpa, b.atMillis))
+                        remember(psi)
+                    }
                     fuel.onSample(sample)?.let { snap ->
                         _fuel.value = snap
                         // Both estimates are logged next to the raw PIDs so models can be compared later.
@@ -205,6 +221,11 @@ class ConnectionManager(
                 mirrors.cancel()
                 buffer.flush()
                 gps?.let { withContext(Dispatchers.Main) { it.stop() } }
+                if (boost.learnedVeSamples >= 10) {
+                    val ve = boost.ve
+                    settings.update { it.copy(boostVe = ve) }
+                    DebugLog.i("Boost", "volumetric efficiency %.2f from %d full-load moments".format(ve, boost.learnedVeSamples))
+                }
                 buffer.driveId?.let {
                     val f = _fuel.value
                     val endedAt = System.currentTimeMillis()

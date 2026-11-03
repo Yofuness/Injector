@@ -23,7 +23,7 @@ object Readouts {
     private val decimalsByUnit = mapOf("g/s" to 1, "V" to 1, "L/h" to 1)
 
     /** Dashboard order: fuel-model inputs first. */
-    private val order = listOf("speed", "rpm", "load", "maf", "fuel_rate", "coolant", "battery", "iat", "map", "throttle")
+    private val order = listOf("speed", "rpm", "boost", "load", "maf", "fuel_rate", "coolant", "battery", "iat", "map", "throttle")
 
     /** Gauge scales for a 1.9 TDI. */
     private val ranges = mapOf(
@@ -36,6 +36,7 @@ object Readouts {
     fun of(key: String): Readout {
         val (min, max) = ranges[key] ?: (0.0 to 100.0)
         if (key == PollItem.BATTERY.key) return Readout(key, "Battery", "V", 1, min, max)
+        if (key == "boost") return Readout(key, "Boost", "psi", 1, 0.0, 35.0)
         val pid = Pids.byKey[key] ?: return Readout(key, key, "", 1, min, max)
         return Readout(key, pid.label, pid.unit, decimalsByUnit[pid.unit] ?: 0, min, max)
     }

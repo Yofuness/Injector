@@ -15,6 +15,8 @@ data class ElmSetup(
     /** The `ATAT` level the adapter accepted, or null if it rejected both. */
     val adaptiveTiming: Int?,
     val log: List<String>,
+    /** PID 4F byte D × 10: the MAP range the ECU claims for PID 0B, if it reports one. */
+    val mapMaxKpa: Int? = null,
 )
 
 class AdapterNotRespondingException(message: String) : Exception(message)
@@ -44,11 +46,12 @@ class ElmInitializer(private val elm: Elm327) {
         val protocolName = (send("ATDP") as? ElmReply.Data)?.lines?.firstOrNull()?.removePrefix("AUTO, ")
 
         val supported = discoverPids(first0100)
+        val mapMax = if (0x4F in supported) readMapMax() else null
         val suffix = (send("01001") as? ElmReply.Data)
             ?.let { ObdMessages.mode01Data(ObdMessages.parse(it.lines), 0x00) } != null
         note("Response-count suffix ${if (suffix) "supported" else "not supported"}")
 
-        return ElmSetup(version, protocol, protocolName, supported, suffix, adaptiveTiming, log.toList())
+        return ElmSetup(version, protocol, protocolName, supported, suffix, adaptiveTiming, log.toList(), mapMax)
     }
 
     private suspend fun reset(): String {
@@ -84,6 +87,17 @@ class ElmInitializer(private val elm: Elm327) {
         }
         note("Supported PIDs: " + supported.sorted().joinToString(" ") { "%02X".format(it) })
         return supported
+    }
+
+    /**
+     * PID 4F reports maximum values; byte D × 10 is the full scale of PID 0B in kPa. Logged so a
+     * tuned car's boost range can be checked; PID 0B is still decoded as plain kPa.
+     */
+    private suspend fun readMapMax(): Int? {
+        val reply = send("014F") as? ElmReply.Data ?: return null
+        val d = ObdMessages.mode01Data(ObdMessages.parse(reply.lines), 0x4F)?.getOrNull(3) ?: return null
+        note("PID 4F: MAP range ${d * 10} kPa")
+        return (d * 10).takeIf { it > 0 }
     }
 
     private suspend fun pidBitmap(base: Int, timeoutMillis: Long): IntArray? {

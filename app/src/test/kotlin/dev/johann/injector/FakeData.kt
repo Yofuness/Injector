@@ -31,10 +31,11 @@ object FakeData {
 
     private val base = mapOf(
         "est_lh" to 5.4,
+        "boost" to 18.4,
         "speed" to 96.0, "rpm" to 2210.0, "load" to 41.0, "maf" to 38.6, "coolant" to 88.0,
         "battery" to 13.9, "iat" to 31.0, "map" to 152.0, "throttle" to 22.0, "baro" to 101.0,
     )
-    private val fast = setOf("speed", "rpm", "load", "maf", "est_lh")
+    private val fast = setOf("speed", "rpm", "load", "maf", "est_lh", "boost")
 
     val latest = base.mapValues { (k, v) -> Sample(k, v, 60_000) }
 
@@ -45,7 +46,7 @@ object FakeData {
         }
     }
 
-    val stats = base.keys.filterNot { it.startsWith("est_") }.map { k ->
+    val stats = base.keys.filterNot { it.startsWith("est_") || it == "boost" }.map { k ->
         if (k in fast) PollStats(k, 2.1, 105.0, false) else PollStats(k, 0.2, 110.0, false)
     } + PollStats("fuel_rate", 0.0, 95.0, true)
 

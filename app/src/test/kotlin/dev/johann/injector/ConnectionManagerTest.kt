@@ -56,6 +56,7 @@ class ConnectionManagerTest {
         delay(300)
 
         assertTrue("fast PIDs live: $keys", keys.containsAll(listOf("rpm", "speed", "load", "maf")))
+        assertTrue("boost derived from MAP: $keys", "boost" in keys)
         val drive = db.drives().drives().single()
         assertEquals("3", drive.protocol)
         assertNotNull(drive.endedAt)

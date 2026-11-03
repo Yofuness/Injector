@@ -147,4 +147,16 @@ class ScreenshotTest {
             editing = true,
         )
     }
+
+    @Test fun dashboardBoostEstimated() = capture("dashboard_boost_estimated") {
+        val latest = FakeData.latest + mapOf(
+            "boost" to dev.johann.injector.core.poll.Sample("boost", 28.3, 60_000),
+            "boost_est" to dev.johann.injector.core.poll.Sample("boost_est", 1.0, 60_000),
+            "map" to dev.johann.injector.core.poll.Sample("map", 255.0, 60_000),
+        )
+        DashboardScreen(
+            FakeData.live, latest, FakeData.history, FakeData.stats, FakeData.fuel, EconomyUnit.L_PER_100KM, 5.3, {}, {}, {},
+            tiles = DashboardLayout.parse("boost:GAUGE,rpm:GAUGE,map:NUMBER,maf:GRAPH"),
+        )
+    }
 }

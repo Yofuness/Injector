@@ -51,6 +51,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.johann.injector.background.CarAssociation
 import dev.johann.injector.connection.ConnectedBluetooth
+import dev.johann.injector.connection.LiveDataSource
 import dev.johann.injector.background.DriveService
 import dev.johann.injector.background.RootAllowlist
 import dev.johann.injector.data.AppSettings
@@ -107,7 +108,10 @@ private fun InjectorRoot(container: AppContainer) {
     val savedTiles = DashboardLayout.parse(settings.dashboardLayout)
     // Parked: fall back to the PIDs seen on the last connect, so tiles can be arranged offline.
     val available = availableKeys(stats, latest).ifEmpty {
-        settings.obdPids?.let { pids -> Pids.all.filter { it.code in pids && it.key !in skipped }.map { it.key } + PollItem.BATTERY.key }.orEmpty()
+        settings.obdPids?.let { pids ->
+            val keys = Pids.all.filter { it.code in pids && it.key !in skipped }.map { it.key }
+            keys + (if ("map" in keys) listOf(LiveDataSource.BOOST_KEY) else emptyList()) + PollItem.BATTERY.key
+        }.orEmpty()
     }
     val tiles = DashboardLayout.resolve(savedTiles, available, Readouts::sorted)
 

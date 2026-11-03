@@ -26,5 +26,11 @@ interface LiveDataSource {
 
         /** History key of the displayed fuel rate (L/h). Also its key in the samples table. */
         const val FUEL_RATE_KEY = "est_lh"
+
+        /** Boost in psi gauge, derived from MAP (and air flow above the PID 0B cap). */
+        const val BOOST_KEY = "boost"
+
+        /** 1 while the boost value is estimated from air flow, 0 while measured. */
+        const val BOOST_ESTIMATED_KEY = "boost_est"
     }
 }

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.johann.injector.core.boost.BoostEstimator
 import dev.johann.injector.core.fuel.FuelModelParams
 import dev.johann.injector.core.fuel.LoadVerdict
 import dev.johann.injector.core.vcds.VcdsModel
@@ -58,6 +59,8 @@ data class AppSettings(
     val obdPids: Set<Int>? = null,
     /** Dashboard tile order/style/visibility, see DashboardLayout. Null = defaults. */
     val dashboardLayout: String? = null,
+    /** Volumetric efficiency learned from hard pulls, for boost above the OBD cap. */
+    val boostVe: Double = BoostEstimator.DEFAULT_VE,
 ) {
     val fuelParams: FuelModelParams
         get() = FuelModelParams(
@@ -99,6 +102,7 @@ class SettingsRepository(context: Context) {
         val useVcds = booleanPreferencesKey("use_vcds")
         val obdPids = stringPreferencesKey("obd_pids")
         val dashboard = stringPreferencesKey("dashboard_layout")
+        val boostVe = doublePreferencesKey("boost_ve")
     }
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
@@ -131,6 +135,7 @@ class SettingsRepository(context: Context) {
             p[Keys.useVcds] = new.useVcds
             p.setOrRemove(Keys.obdPids, new.obdPids?.sorted()?.joinToString(","))
             p.setOrRemove(Keys.dashboard, new.dashboardLayout)
+            p[Keys.boostVe] = new.boostVe
         }
     }
 
@@ -160,6 +165,7 @@ class SettingsRepository(context: Context) {
             useVcds = this[Keys.useVcds] ?: defaults.useVcds,
             obdPids = this[Keys.obdPids]?.split(",")?.mapNotNull { it.toIntOrNull() }?.toSet(),
             dashboardLayout = this[Keys.dashboard],
+            boostVe = this[Keys.boostVe] ?: defaults.boostVe,
         )
     }
 
