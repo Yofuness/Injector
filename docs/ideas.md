@@ -6,7 +6,7 @@ Not planned yet. Written down 2026-11-03 so they don't get lost.
 
 Every drive is already in the database with all its raw readings, so this is mostly screens.
 
-- **Trips list:** each drive with date, time, km, minutes, L/100km, litres, and estimated cost (from the price per litre of recent fill-ups). Grouped by day or week, with totals.
+- ~~**Trips list**~~: built (Trips tab, 2026-11-04).
 - **Trip detail:** charts over the drive (speed, RPM, L/100km, boost), plus peaks (max boost, max load) and time spent idling.
 - **Trends:** L/100km per week, month and tank; cold-start vs warm drives; how the calibration factor moved over time.
 - **Browse raw history:** pick a drive, pick any readings, scrub through them on one chart.

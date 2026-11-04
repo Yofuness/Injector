@@ -118,6 +118,10 @@ interface DriveDao {
     @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND fuelLiters IS NOT NULL AND distanceKm IS NOT NULL ORDER BY startedAt")
     fun estimatedDrives(vehicleId: Long): Flow<List<DriveEntity>>
 
+    /** [vehicleId]'s finished drives, newest first, for the Trips tab. */
+    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND endedAt IS NOT NULL ORDER BY startedAt DESC")
+    fun finishedDrives(vehicleId: Long): Flow<List<DriveEntity>>
+
     @Insert
     suspend fun insertSamples(samples: List<SampleEntity>)
 

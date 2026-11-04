@@ -7,6 +7,7 @@ import dev.johann.injector.data.InjectorDatabase
 import dev.johann.injector.data.SettingsRepository
 import dev.johann.injector.export.CsvExporter
 import dev.johann.injector.fillups.FillUpRepository
+import dev.johann.injector.trips.TripRepository
 import dev.johann.injector.vcds.VcdsImporter
 import dev.johann.injector.vehicles.VehicleRepository
 import dev.johann.injector.vehicles.VinLookup
@@ -23,6 +24,7 @@ class AppContainer(context: Context) {
     val connection = ConnectionManager(context, settings, database.drives(), vehicles, scope)
     val codes = CodesController(connection::liveSession, scope)
     val fillUps = FillUpRepository(database.fillUps(), database.drives(), vehicles, scope)
+    val trips = TripRepository(database.drives(), vehicles, fillUps, scope)
     val exporter = CsvExporter(database)
     val vcds = VcdsImporter(database.drives(), vehicles, fillUps)
     val vinLookup = VinLookup()

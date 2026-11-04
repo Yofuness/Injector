@@ -20,6 +20,9 @@ import dev.johann.injector.fillups.FillUpOverview
 import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.vcds.VcdsHowToScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
+import dev.johann.injector.trips.TripLog
+import dev.johann.injector.ui.trips.TripsScreen
+import java.time.ZoneOffset
 import dev.johann.injector.ui.codes.CodesScreen
 import dev.johann.injector.ui.connection.BondedDevice
 import dev.johann.injector.ui.connection.ConnectionScreen
@@ -135,6 +138,15 @@ class ScreenshotTest {
 
     @Test fun fillUps() = capture("fillups") {
         FillUpsScreen(FakeData.fillUps, EconomyUnit.L_PER_100KM, {}, {})
+    }
+
+    @Test @Config(qualifiers = "w412dp-h1200dp-xxhdpi")
+    fun trips() = capture("trips") {
+        TripsScreen(FakeData.trips, EconomyUnit.L_PER_100KM, zone = ZoneOffset.UTC)
+    }
+
+    @Test fun tripsEmpty() = capture("trips_empty") {
+        TripsScreen(TripLog(), EconomyUnit.L_PER_100KM, zone = ZoneOffset.UTC)
     }
 
     @Test fun fillUpsEmpty() = capture("fillups_empty") {

@@ -12,6 +12,10 @@ import dev.johann.injector.core.fuel.FillUp
 import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.fillups.FillUpOverview
 import dev.johann.injector.fillups.FillUpRepository
+import dev.johann.injector.data.DriveEntity
+import dev.johann.injector.trips.TripLog
+import dev.johann.injector.trips.TripRepository
+import java.time.ZoneOffset
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.SessionState
@@ -94,5 +98,23 @@ object FakeData {
         }
         val drives = drives(0, 12, 700.0, 5.0, 1.0) + drives(12, 27, 650.0, 5.45, 1.112) + drives(27, 40, 800.0, 5.5, 1.07)
         FillUpRepository.compute(fills, drives + DriveSummary(t0 + 40 * DAY + 5000, 2.1, 38.0))
+    }
+
+    /** A few days of commutes, a motorway run and a short town hop; prices from two fill-ups. */
+    val trips: TripLog = run {
+        val t0 = 1_793_577_600_000L // 2026-11-02 00:00 UTC
+        val h = 3_600_000L
+        fun drive(id: Long, at: Long, minutes: Int, km: Double, lPer100: Double) =
+            DriveEntity(id, startedAt = at, endedAt = at + minutes * 60_000L, transport = "BLUETOOTH", fuelLiters = km * lPer100 / 100, distanceKm = km)
+        val drives = listOf(
+            drive(1, t0 + 7 * h + 50 * 60_000, 26, 18.4, 5.3),
+            drive(2, t0 + 17 * h + 10 * 60_000, 31, 18.9, 5.8),
+            drive(3, t0 + DAY + 8 * h, 64, 96.2, 5.9),
+            drive(4, t0 + DAY + 12 * h + 5 * 60_000, 9, 3.8, 8.1),
+            drive(5, t0 + DAY + 18 * h, 70, 94.7, 6.1),
+            drive(6, t0 + 2 * DAY + 7 * h + 45 * 60_000, 25, 18.2, 5.2),
+        )
+        val fills = listOf(FillUp(1, t0 - 3 * DAY, 48.2, 0.0, totalPrice = 81.46), FillUp(2, t0 + DAY + 17 * h, 22.0, 410.0, full = false, totalPrice = 38.06))
+        TripRepository.build(drives, FillUpOverview(fills = fills), now = t0 + 3 * DAY, zone = ZoneOffset.UTC)
     }
 }

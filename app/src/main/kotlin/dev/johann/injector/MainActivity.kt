@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +70,7 @@ import dev.johann.injector.ui.dashboard.DashboardScreen
 import dev.johann.injector.ui.dashboard.availableKeys
 import dev.johann.injector.ui.driving.DrivingModeScreen
 import dev.johann.injector.ui.fillups.FillUpsScreen
+import dev.johann.injector.ui.trips.TripsScreen
 import dev.johann.injector.ui.theme.InjectorTheme
 import dev.johann.injector.ui.vcds.VcdsHowToScreen
 import dev.johann.injector.ui.vehicles.LookupState
@@ -110,6 +112,7 @@ private fun InjectorRoot(container: AppContainer) {
     val eventLog by DebugLog.lines.collectAsStateWithLifecycle()
     val skipped by container.connection.skipped.collectAsStateWithLifecycle()
     val fillUps by container.fillUps.overview.collectAsStateWithLifecycle()
+    val trips by container.trips.log.collectAsStateWithLifecycle()
     val vehicles by container.vehicles.vehicles.collectAsStateWithLifecycle()
     val activeVehicle by container.vehicles.active.collectAsStateWithLifecycle()
     val newVehicle by container.connection.newVehicle.collectAsStateWithLifecycle()
@@ -139,7 +142,7 @@ private fun InjectorRoot(container: AppContainer) {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasBtPermission = it }
     var connectedAddresses by remember { mutableStateOf(emptySet<String>()) }
     // Only while the Settings tab is open: that's the one place that shows connection markers.
-    if (hasBtPermission && tab == 3) {
+    if (hasBtPermission && tab == 4) {
         DisposableEffect(Unit) {
             val watcher = ConnectedBluetooth(context) { connectedAddresses = it }
             watcher.start()
@@ -322,14 +325,14 @@ private fun InjectorRoot(container: AppContainer) {
                     when {
                         tab == 0 && editingTiles -> Text("Edit tiles")
                         // Data on these tabs is per vehicle, so the title says (and switches) which one.
-                        tab == 0 || tab == 1 -> VehicleSwitcher(
+                        tab <= 2 -> VehicleSwitcher(
                             vehicles = vehicles,
                             active = activeVehicle,
                             onSelect = { id -> scope.launch { container.vehicles.setActive(id) } },
                             onDetails = { detailsId = activeVehicle?.id },
                             onManage = { showVehicles = true },
                         )
-                        else -> Text(listOf("Injector", "Fill-ups", "Codes", "Settings")[tab])
+                        else -> Text(listOf("Injector", "Trips", "Fill-ups", "Codes", "Settings")[tab])
                     }
                 },
                 actions = {
@@ -344,9 +347,10 @@ private fun InjectorRoot(container: AppContainer) {
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Speed, null) }, label = { Text("Dashboard") })
-                NavigationBarItem(tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.LocalGasStation, null) }, label = { Text("Fill-ups") })
-                NavigationBarItem(tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Build, null) }, label = { Text("Codes") })
-                NavigationBarItem(tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
+                NavigationBarItem(tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Route, null) }, label = { Text("Trips") })
+                NavigationBarItem(tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.LocalGasStation, null) }, label = { Text("Fill-ups") })
+                NavigationBarItem(tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Build, null) }, label = { Text("Codes") })
+                NavigationBarItem(tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
             }
         },
     ) { padding ->
@@ -367,13 +371,14 @@ private fun InjectorRoot(container: AppContainer) {
                     }
                 },
             )
-            1 -> FillUpsScreen(
+            1 -> TripsScreen(trips, settings.economyUnit, modifier)
+            2 -> FillUpsScreen(
                 fillUps, settings.economyUnit,
                 onAdd = { scope.launch { container.fillUps.add(it) } },
                 onDelete = { scope.launch { container.fillUps.delete(it) } },
                 modifier = modifier,
             )
-            2 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
+            3 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
             else -> ConnectionScreen(
                 settings = settings,
                 vehicle = activeVehicle ?: VehicleEntity(name = VehicleRepository.FIRST_NAME),
