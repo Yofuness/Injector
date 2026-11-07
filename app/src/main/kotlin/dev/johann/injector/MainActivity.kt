@@ -377,6 +377,11 @@ private fun InjectorRoot(container: AppContainer) {
                 onAdd = { scope.launch { container.fillUps.add(it) } },
                 onDelete = { scope.launch { container.fillUps.delete(it) } },
                 modifier = modifier,
+                volumeUnit = settings.fillUpVolume,
+                distanceUnit = settings.fillUpDistance,
+                onEntryUnitsChange = { volume, distance ->
+                    scope.launch { container.settings.update { it.copy(fillUpVolume = volume, fillUpDistance = distance) } }
+                },
             )
             3 -> CodesScreen(codesState, container.codes::scan, container.codes::clear, modifier)
             else -> ConnectionScreen(

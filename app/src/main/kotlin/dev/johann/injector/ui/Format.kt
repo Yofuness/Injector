@@ -3,7 +3,9 @@ package dev.johann.injector.ui
 import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.obd.Pids
 import dev.johann.injector.core.poll.PollItem
+import dev.johann.injector.data.DistanceUnit
 import dev.johann.injector.data.EconomyUnit
+import dev.johann.injector.data.VolumeUnit
 import java.util.Locale
 
 /** How a reading key is shown: label, unit, decimals. */
@@ -47,9 +49,9 @@ object Readouts {
 
 /** Fuel economy in the user's unit. Rates (car stopped) stay per hour. */
 object Economy {
-    private const val US_GALLON_L = 3.785411784
+    const val US_GALLON_L = 3.785411784
     private const val UK_GALLON_L = 4.54609
-    private const val KM_PER_MILE = 1.609344
+    const val KM_PER_MILE = 1.609344
 
     fun unitLabel(unit: EconomyUnit) = when (unit) {
         EconomyUnit.L_PER_100KM -> "L/100km"
@@ -91,4 +93,27 @@ object Economy {
 
     fun trip(snapshot: FuelSnapshot?, unit: EconomyUnit): String =
         snapshot?.tripLPer100Km?.let { format(economy(it, unit)) } ?: "–"
+}
+
+/** Fill-up entry in pump units. Converted on save; tank learning only ever sees litres and km. */
+object PumpUnits {
+    fun liters(value: Double, unit: VolumeUnit): Double = when (unit) {
+        VolumeUnit.LITERS -> value
+        VolumeUnit.US_GALLONS -> value * Economy.US_GALLON_L
+    }
+
+    fun km(value: Double, unit: DistanceUnit): Double = when (unit) {
+        DistanceUnit.KM -> value
+        DistanceUnit.MILES -> value * Economy.KM_PER_MILE
+    }
+
+    fun label(unit: VolumeUnit) = when (unit) {
+        VolumeUnit.LITERS -> "L"
+        VolumeUnit.US_GALLONS -> "gal"
+    }
+
+    fun label(unit: DistanceUnit) = when (unit) {
+        DistanceUnit.KM -> "km"
+        DistanceUnit.MILES -> "mi"
+    }
 }

@@ -172,6 +172,9 @@ Not started. Ranked within each group.
 - [ ] Database growth: est_* rows are written on every fast sample (~8–10 MB/hour, ~3 GB/year at an hour a day). Store estimates at 1 Hz; they can be recomputed from raw anyway (~20 min)
 - [ ] Fill-ups: date/time field and edit. A fill-up logged later is stamped "now", which can land after the next drive started and break that tank (~45 min)
 - [ ] Session recorder: flush every few seconds; a killed process loses the buffered tail (~5 min)
+- [x] Fill-up entry in US pump units: `L | gal` and `km | mi` toggles in the add dialog (last choice remembered in settings), "= 37.85 L" under the field; converted on save, so fill-ups stay litres/km and tank learning is untouched. Price stays the pump total
+- [ ] Display units beyond economy: fill-up cards (L, km, /L), Trips and dashboard km, notification still metric (~2 h)
+- [ ] Currency: prices have none, so $ and € fill-ups mix in cost/L and trip costs (~30 min). Parked by Johann 2026-11-07
 - [x] Short drives discarded: under 0.5 km **and** under 5 min (so an ECU without the speed PID still keeps real drives); samples go with them
 
 **From the original plan, not built**

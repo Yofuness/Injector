@@ -37,8 +37,10 @@ import androidx.compose.ui.unit.dp
 import dev.johann.injector.core.fuel.FillUp
 import dev.johann.injector.core.fuel.FuelSource
 import dev.johann.injector.core.fuel.Tank
+import dev.johann.injector.data.DistanceUnit
 import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.FillUpEntity
+import dev.johann.injector.data.VolumeUnit
 import dev.johann.injector.fillups.FillUpOverview
 import dev.johann.injector.ui.Economy
 import java.text.DateFormat
@@ -55,6 +57,9 @@ fun FillUpsScreen(
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
     showAddDialog: Boolean = false,
+    volumeUnit: VolumeUnit = VolumeUnit.LITERS,
+    distanceUnit: DistanceUnit = DistanceUnit.KM,
+    onEntryUnitsChange: (VolumeUnit, DistanceUnit) -> Unit = { _, _ -> },
 ) {
     var adding by remember { mutableStateOf(showAddDialog) }
     var deleting by remember { mutableStateOf<FillUp?>(null) }
@@ -88,7 +93,13 @@ fun FillUpsScreen(
     }
 
     if (adding) {
-        AddFillUpDialog(onDismiss = { adding = false }, onSave = { adding = false; onAdd(it) })
+        AddFillUpDialog(
+            onDismiss = { adding = false },
+            onSave = { adding = false; onAdd(it) },
+            volumeUnit = volumeUnit,
+            distanceUnit = distanceUnit,
+            onUnitsChange = onEntryUnitsChange,
+        )
     }
     deleting?.let { fill ->
         AlertDialog(
