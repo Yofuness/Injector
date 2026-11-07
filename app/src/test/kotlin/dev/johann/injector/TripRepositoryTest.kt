@@ -4,8 +4,11 @@ import dev.johann.injector.core.fuel.DistanceFactors
 import dev.johann.injector.core.fuel.FillUp
 import dev.johann.injector.core.fuel.FuelSource
 import dev.johann.injector.core.fuel.ModelChoice
+import dev.johann.injector.core.fuel.PeriodCorrection
 import dev.johann.injector.data.DriveEntity
 import dev.johann.injector.fillups.FillUpOverview
+import dev.johann.injector.fillups.FillUpRepository
+import dev.johann.injector.fillups.FillUpRepository.Companion.toSummary
 import dev.johann.injector.trips.TripRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,7 +31,7 @@ class TripRepositoryTest {
     private fun build(drives: List<DriveEntity>, o: FillUpOverview = FillUpOverview()) =
         TripRepository.build(drives, o, now = t0 + 2 * day, zone = ZoneOffset.UTC)
 
-    @Test fun `past trips use the current correction and distance factor`() {
+    @Test fun `trips before any tank use the current correction and distance factor`() {
         // Logged before any fill-up (×1.0); the app has since learned ×1.1 and a 2 % slow speedometer.
         val o = FillUpOverview(correction = 1.1, factors = DistanceFactors(speedPid = 1.02))
         val trip = build(listOf(drive(1, t0, 2.0, 30.0)), o).days.single().trips.single()
@@ -36,6 +39,32 @@ class TripRepositoryTest {
         assertEquals(30.6, trip.km!!, 1e-9)
         assertEquals(2.2 / 30.6 * 100, trip.lPer100Km!!, 1e-9)
         assertEquals(20, trip.minutes)
+    }
+
+    @Test fun `trips in a finished tank use that tank's correction, later ones the current`() {
+        val tanks = listOf(PeriodCorrection(t0, t0 + day, 1.2), PeriodCorrection(t0 + day, t0 + 2 * day, null))
+        val o = FillUpOverview(correction = 1.05, tankCorrections = tanks)
+        val trips = build(
+            listOf(
+                drive(1, t0 - hour, 2.0, 30.0), // before the first tank
+                drive(2, t0 + hour, 2.0, 30.0, correction = 1.1), // shown with ×1.1, tank learned ×1.2
+                drive(3, t0 + day + hour, 2.0, 30.0), // tank with nothing learned
+                drive(4, t0 + 2 * day + hour, 2.0, 30.0), // tank being driven now
+            ),
+            o,
+        ).days.flatMap { it.trips }.associateBy { it.id }
+        assertEquals(2.1, trips[1]!!.liters!!, 1e-9)
+        assertEquals(2.0 / 1.1 * 1.2, trips[2]!!.liters!!, 1e-9)
+        assertEquals(2.1, trips[3]!!.liters!!, 1e-9)
+        assertEquals(2.1, trips[4]!!.liters!!, 1e-9)
+    }
+
+    @Test fun `tank corrections match the overview's model`() {
+        // A real tank through FillUpRepository.compute: 30 km logged at 5.0, real 6.0 → ×1.2.
+        val fills = listOf(FillUp(1, t0, 50.0, 0.0), FillUp(2, t0 + day, 60.0, 1000.0))
+        val drives = listOf(drive(1, t0 + hour, 1.5, 30.0))
+        val o = FillUpRepository.compute(fills, drives.map { it.toSummary() })
+        assertEquals(1.8, build(drives, o).days.single().trips.single().liters!!, 1e-9)
     }
 
     @Test fun `GPS distance wins over the speed PID`() {

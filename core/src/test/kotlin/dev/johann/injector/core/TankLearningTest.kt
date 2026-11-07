@@ -73,6 +73,29 @@ class TankLearningTest {
         assertNull(TankLearning.correction(tanks))
     }
 
+    @Test fun `past drives get their own tank's correction`() {
+        val fills = listOf(
+            FillUp(1, 0, 50.0, 0.0),
+            FillUp(2, 10 * day, 50.0, 1000.0), // actual 5.0 vs estimate 5.0 → 1.0
+            FillUp(3, 20 * day, 60.0, 1000.0), // actual 6.0 (winter) → 1.2
+            FillUp(4, 30 * day, 20.0, 1000.0), // forgot a fill-up → implausible
+            FillUp(5, 40 * day, 50.0, 1000.0), // only 10 km logged → unusable
+        )
+        val ds = drives(0, 10, 500.0, 5.0) + drives(10, 20, 500.0, 5.0) + drives(20, 30, 500.0, 5.0) + drives(30, 31, 10.0, 5.0)
+        val periods = TankLearning.tankCorrections(TankLearning.tanks(fills, ds))
+        assertEquals(listOf(0L, 10 * day, 20 * day, 30 * day), periods.map { it.startMillis })
+        assertEquals(1.0, periods[0].correction!!, 1e-9)
+        assertEquals(1.2, periods[1].correction!!, 1e-9)
+        // Unusable tanks fall back to the rolling correction of the tanks before them.
+        assertEquals((1.0 * 0.6 + 1.2) / 1.6, periods[2].correction!!, 1e-9)
+        assertEquals((1.0 * 0.6 + 1.2) / 1.6, periods[3].correction!!, 1e-9)
+    }
+
+    @Test fun `unusable first tank has no correction`() {
+        val tanks = TankLearning.tanks(listOf(FillUp(1, 0, 50.0, 0.0), FillUp(2, 10 * day, 50.0, 1000.0)), drives(0, 1, 10.0, 5.0))
+        assertNull(TankLearning.tankCorrections(tanks).single().correction)
+    }
+
     @Test fun `distance factors from GPS`() {
         // Speedo reads 4 % high vs GPS; odometer 2 % high; logging covered the whole tank.
         val fills = listOf(FillUp(1, 0, 50.0, 0.0), FillUp(2, 10 * day, 50.0, 1000.0 * 1.02))

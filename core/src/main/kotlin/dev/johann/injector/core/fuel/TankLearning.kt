@@ -48,6 +48,9 @@ data class ModelChoice(
 /** Learned distance errors: multiply a reading by its factor to get real (GPS) km. */
 data class DistanceFactors(val speedPid: Double = 1.0, val odometer: Double = 1.0)
 
+/** The correction for drives started in [startMillis, endMillis); null when nothing was learned yet. */
+data class PeriodCorrection(val startMillis: Long, val endMillis: Long, val correction: Double?)
+
 /** Fill-ups between two full tanks, plus the drives logged in that time. */
 data class Tank(
     val startMillis: Long,
@@ -149,6 +152,26 @@ object TankLearning {
             sum += w * r
         }
         return sum / weightSum
+    }
+
+    /**
+     * The correction for past drives, per complete tank. A usable tank gets its own ratio: its pump
+     * litres are the truth for that stretch, and the real error drifts (winter diesel, a remap, a
+     * roof box), so the recent-weighted [correction] would misstate older drives. An unusable tank
+     * falls back to the rolling correction from the tanks before it; null when there are none.
+     * Drives outside every tank (before the first, or in the tank being driven) aren't covered.
+     */
+    fun tankCorrections(
+        tanks: List<Tank>,
+        factors: DistanceFactors = DistanceFactors(),
+        sinceMillis: Long = 0,
+        source: FuelSource = FuelSource.LOAD,
+    ): List<PeriodCorrection> {
+        val sorted = tanks.sortedBy { it.startMillis }
+        return sorted.mapIndexed { i, t ->
+            val c = ratio(t, factors, source) ?: correction(sorted.take(i), factors, sinceMillis, source)
+            PeriodCorrection(t.startMillis, t.endMillis, c)
+        }
     }
 
     /**

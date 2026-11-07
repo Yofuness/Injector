@@ -6,6 +6,7 @@ import dev.johann.injector.core.fuel.DriveSummary
 import dev.johann.injector.core.fuel.FillUp
 import dev.johann.injector.core.fuel.FuelSource
 import dev.johann.injector.core.fuel.ModelChoice
+import dev.johann.injector.core.fuel.PeriodCorrection
 import dev.johann.injector.core.fuel.Tank
 import dev.johann.injector.core.fuel.TankLearning
 import dev.johann.injector.data.DriveDao
@@ -31,6 +32,8 @@ data class FillUpOverview(
     val tanks: List<Tank> = emptyList(),
     val factors: DistanceFactors = DistanceFactors(),
     val correction: Double? = null,
+    /** Per complete tank, for past drives: each tank's own correction (see [TankLearning.tankCorrections]). */
+    val tankCorrections: List<PeriodCorrection> = emptyList(),
     /** Which estimate is shown (load × RPM or the VCDS model) and the evidence for it. */
     val model: ModelChoice = ModelChoice(FuelSource.LOAD, 0),
     /** Finished drives in the tank being driven now (for the tank average). */
@@ -99,6 +102,7 @@ class FillUpRepository(
                 tanks = tanks.reversed(),
                 factors = factors,
                 correction = TankLearning.correction(tanks, factors, calibratedSince, model.source),
+                tankCorrections = TankLearning.tankCorrections(tanks, factors, calibratedSince, model.source),
                 model = model,
                 currentTankLiters = current.sumOf { it.fuelLiters },
                 currentTankKm = current.sumOf { it.speedKm } * factors.speedPid,

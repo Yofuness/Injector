@@ -50,7 +50,7 @@ data class TripDay(val date: LocalDate, val trips: List<Trip>) {
 
 data class TripLog(val days: List<TripDay> = emptyList(), val last30Days: TripTotals = TripTotals(0, 0.0, 0.0, null))
 
-/** The active vehicle's finished drives as trips, re-estimated with its current calibration. */
+/** The active vehicle's finished drives as trips, re-estimated with the calibration of the tank each was driven in. */
 class TripRepository(driveDao: DriveDao, vehicles: VehicleRepository, fillUps: FillUpRepository, scope: CoroutineScope) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val log: StateFlow<TripLog> = vehicles.active.filterNotNull()
@@ -65,10 +65,13 @@ class TripRepository(driveDao: DriveDao, vehicles: VehicleRepository, fillUps: F
             val priced = o.fills.filter { it.totalPrice != null && it.liters > 0 }.sortedBy { it.atMillis }
             val trips = drives.sortedByDescending { it.startedAt }.map { d ->
                 val summary = d.toSummary()
-                // Same figure the live readout would give today: the chosen model's raw litres × the
-                // current correction, so old trips improve as fill-ups teach the app. A drive without
-                // that model's litres (VCDS model applied after it) keeps what was shown at the time.
-                val liters = d.fuelLiters?.let { shown -> summary.litersFor(o.model.source)?.times(o.correction ?: 1.0) ?: shown }
+                // The chosen model's raw litres × the correction of the tank the drive was in, so a
+                // finished tank's trips agree with its pump litres and stay put as later tanks are
+                // learned. Before the first tank and in the one being driven: the current correction.
+                // A drive without that model's litres (VCDS model applied after it) keeps what was shown.
+                val correction = o.tankCorrections.firstOrNull { d.startedAt >= it.startMillis && d.startedAt < it.endMillis }?.correction
+                    ?: o.correction ?: 1.0
+                val liters = d.fuelLiters?.let { shown -> summary.litersFor(o.model.source)?.times(correction) ?: shown }
                 val km = d.gpsKm ?: d.distanceKm?.times(o.factors.speedPid)
                 // The fuel in the tank came from the last fill-up before the drive.
                 val fill = priced.lastOrNull { it.atMillis <= d.startedAt } ?: priced.firstOrNull()

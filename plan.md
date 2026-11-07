@@ -176,7 +176,7 @@ Not started. Ranked within each group.
 
 **From the original plan, not built**
 - [x] Rearrangeable dashboard tiles: pencil in the top bar → arrows move, style button cycles number / gauge / graph, eye hides (hidden tiles listed below, tap to show). Saved per key in settings, keys the car lacks are kept for later; tiles show offline once the ECU's PIDs are known. Fuel tile stays pinned at the top
-- [x] Trips tab: finished drives grouped by day (km, minutes, litres, L/100km, cost from the fill-up before the drive), day totals, last-30-days card. Fuel and km re-estimated with the current correction and distance factors, so old trips improve as tanks are learned
+- [x] Trips tab: finished drives grouped by day (km, minutes, litres, L/100km, cost from the fill-up before the drive), day totals, last-30-days card. Fuel re-estimated with the correction of the tank each drive was in (its own pump litres; unusable tanks fall back to the tanks before them; the current correction before the first tank and in the one being driven), km with the current distance factors
 - [ ] Vico charts: trip detail (speed, RPM, L/100km, boost over the drive) and trends per week/month/tank (~1–2 h)
 
 **Nice to have**
