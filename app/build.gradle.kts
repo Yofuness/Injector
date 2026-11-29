@@ -17,7 +17,21 @@ android {
         versionName = "0.1"
     }
 
+    // The project's own debug key, so a swapped ~/.android/debug.keystore (another project's key
+    // landed there on Nov 12) can't make the phone refuse updates and force a data-wiping reinstall.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }

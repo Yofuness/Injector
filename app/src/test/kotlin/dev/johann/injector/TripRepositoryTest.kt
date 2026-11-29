@@ -67,9 +67,10 @@ class TripRepositoryTest {
         assertEquals(1.8, build(drives, o).days.single().trips.single().liters!!, 1e-9)
     }
 
-    @Test fun `GPS distance wins over the speed PID`() {
+    @Test fun `distance is the calibrated speed PID, not GPS`() {
+        // GPS that lost the phone's fix for most of the drive must not shrink the distance.
         val o = FillUpOverview(factors = DistanceFactors(speedPid = 1.02))
-        assertEquals(31.5, build(listOf(drive(1, t0, 2.0, 30.0, gpsKm = 31.5)), o).days.single().trips.single().km!!, 1e-9)
+        assertEquals(30.6, build(listOf(drive(1, t0, 2.0, 30.0, gpsKm = 1.2)), o).days.single().trips.single().km!!, 1e-9)
     }
 
     @Test fun `VCDS model without litres for an old drive keeps what was shown`() {

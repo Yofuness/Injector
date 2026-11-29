@@ -15,6 +15,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.johann.injector.core.sim.SimulatedEcuTransport
 import kotlinx.coroutines.flow.Flow
 
 /** One connection from ECU-up to ECU-quiet. */
@@ -114,12 +115,12 @@ interface DriveDao {
     @Query("SELECT * FROM samples WHERE driveId = :driveId ORDER BY atMillis")
     suspend fun samplesForDrive(driveId: Long): List<SampleEntity>
 
-    /** [vehicleId]'s finished drives with a fuel estimate, for fill-up learning. */
-    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND fuelLiters IS NOT NULL AND distanceKm IS NOT NULL ORDER BY startedAt")
+    /** [vehicleId]'s finished drives with a fuel estimate, for fill-up learning. Demo drives burnt no real fuel. */
+    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND fuelLiters IS NOT NULL AND distanceKm IS NOT NULL AND transport != '${SimulatedEcuTransport.DESCRIPTION}' ORDER BY startedAt")
     fun estimatedDrives(vehicleId: Long): Flow<List<DriveEntity>>
 
-    /** [vehicleId]'s finished drives, newest first, for the Trips tab. */
-    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND endedAt IS NOT NULL ORDER BY startedAt DESC")
+    /** [vehicleId]'s finished real drives, newest first, for the Trips tab. */
+    @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId AND endedAt IS NOT NULL AND transport != '${SimulatedEcuTransport.DESCRIPTION}' ORDER BY startedAt DESC")
     fun finishedDrives(vehicleId: Long): Flow<List<DriveEntity>>
 
     @Insert

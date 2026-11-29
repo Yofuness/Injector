@@ -30,8 +30,12 @@ class FuelTracker(
     /** Learned speed-PID → real distance factor (see DistanceCalibration). */
     private val speedFactor: Double = 1.0,
     val smoothingMillis: Long = 4_000,
-    /** Readings older than this don't count as current. */
-    private val staleMillis: Long = 3_000,
+    /**
+     * Readings older than this don't count as current. A K-line round-robin over the fast PIDs takes
+     * up to ~4.5 s; any shorter and load drops out between polls, so the far higher MAF estimate
+     * stands in (+25 % fuel on a slow-polling drive).
+     */
+    private val staleMillis: Long = 5_000,
     /** Longer gaps (adapter hiccup) are skipped rather than integrated. */
     private val maxStepMillis: Long = 5_000,
 ) {

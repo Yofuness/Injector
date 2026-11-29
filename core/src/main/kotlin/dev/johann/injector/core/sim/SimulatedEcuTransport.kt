@@ -25,7 +25,7 @@ class SimulatedEcuTransport(
     private var startedAt = 0L
     private val pending = ArrayDeque<String>()
 
-    override val description = "Demo car"
+    override val description = DESCRIPTION
 
     override suspend fun open() {
         open = true
@@ -125,6 +125,8 @@ class SimulatedEcuTransport(
     }
 
     companion object {
+        /** Stored as the drive's transport; queries use it to keep demo drives out of real figures. */
+        const val DESCRIPTION = "Demo car"
         /** A made-up but well-formed Mk4 Jetta VIN (Puebla, 2004). */
         const val DEMO_VIN = "3VWSE69M74M000001"
         private const val FREEZE_FRAME_AT = 125.0

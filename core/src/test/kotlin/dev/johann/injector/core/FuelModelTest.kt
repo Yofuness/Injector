@@ -2,6 +2,7 @@ package dev.johann.injector.core
 
 import dev.johann.injector.core.fuel.FuelModel
 import dev.johann.injector.core.fuel.FuelModelParams
+import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.fuel.FuelTracker
 import dev.johann.injector.core.fuel.LoadSanityCheck
 import dev.johann.injector.core.fuel.LoadVerdict
@@ -63,6 +64,21 @@ class FuelModelTest {
         assertEquals(expectedLph, snap.instantLPerHour, 0.01)
         assertEquals(expectedLph, snap.instantLPer100Km!!, 0.01) // at 100 km/h, L/h == L/100km
         assertEquals(expectedLph, snap.tripLPer100Km!!, 0.05)
+    }
+
+    @Test fun `slow K-line round-robin never falls back to MAF`() {
+        // Real drive: each fast PID came round every ~4 s. Load must stay current until its next poll,
+        // or the MAF estimate (2× load on the BEW) stands in for the gaps.
+        val t = FuelTracker()
+        val keys = listOf("load", "rpm", "speed", "maf", "map")
+        val values = mapOf("load" to 40.0, "rpm" to 2_200.0, "speed" to 100.0, "maf" to 60.0, "map" to 150.0)
+        var snap: FuelSnapshot? = null
+        for (i in 0 until 500) {
+            val key = keys[i % keys.size]
+            snap = t.onSample(Sample(key, values.getValue(key), i * 850L)) ?: snap
+            if (i > keys.size) assertTrue("load-based at step $i", snap!!.estimate.loadBased != null)
+        }
+        assertEquals(p.loadRpmScale * 0.4 * 2_200, snap!!.tripLPer100Km!!, 0.05)
     }
 
     @Test fun `stopped car shows no L per 100km and gaps are not integrated`() {
