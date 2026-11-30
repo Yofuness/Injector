@@ -54,5 +54,11 @@
                 <action android:name="android.companion.CompanionDeviceService" />
             </intent-filter>
         </service>
+
+        <!-- Read-only live values for the Car Dash Companion (dev.cardash.companion); the service
+             checks the caller's package itself. -->
+        <service
+            android:name=".carlink.LiveDataService"
+            android:exported="true" />
     </application>
 </manifest>
