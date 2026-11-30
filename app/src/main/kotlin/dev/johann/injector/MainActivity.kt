@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.johann.injector.background.CarAssociation
 import dev.johann.injector.connection.BluetoothLink
 import dev.johann.injector.connection.ConnectedBluetooth
@@ -116,6 +117,7 @@ private fun InjectorRoot(container: AppContainer) {
     val vehicles by container.vehicles.vehicles.collectAsStateWithLifecycle()
     val activeVehicle by container.vehicles.active.collectAsStateWithLifecycle()
     val newVehicle by container.connection.newVehicle.collectAsStateWithLifecycle()
+    val speedCalibration by container.connection.speedCalibration.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var drivingMode by rememberSaveable { mutableStateOf(false) }
     var editingTiles by rememberSaveable { mutableStateOf(false) }
@@ -149,6 +151,15 @@ private fun InjectorRoot(container: AppContainer) {
             onDispose { watcher.stop() }
         }
     }
+    fun backgroundLocationGranted() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+    var hasBackgroundLocation by remember { mutableStateOf(backgroundLocationGranted()) }
+    // Android grants it on its own settings page, so look again on coming back.
+    LifecycleResumeEffect(Unit) {
+        hasBackgroundLocation = backgroundLocationGranted()
+        onPauseOrDispose {}
+    }
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasBackgroundLocation = it }
     var onLocationResult by remember { mutableStateOf<(Boolean) -> Unit>({}) }
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         onLocationResult(result[Manifest.permission.ACCESS_FINE_LOCATION] == true)
@@ -411,6 +422,9 @@ private fun InjectorRoot(container: AppContainer) {
                     onLocationResult = callback
                     locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 },
+                backgroundLocation = hasBackgroundLocation,
+                onRequestBackgroundLocation = { backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) },
+                speedCalibrationProgress = speedCalibration,
             )
         }
     }

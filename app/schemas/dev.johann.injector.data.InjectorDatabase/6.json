@@ -1,0 +1,430 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 6,
+    "identityHash": "8a432c1f372b8103d282579176375947",
+    "entities": [
+      {
+        "tableName": "drives",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `vehicleId` INTEGER NOT NULL DEFAULT 1, `startedAt` INTEGER NOT NULL, `endedAt` INTEGER, `transport` TEXT NOT NULL, `protocol` TEXT, `endReason` TEXT, `fuelLiters` REAL, `distanceKm` REAL, `fuelCorrection` REAL, `gpsKm` REAL, `loadLiters` REAL, `vcdsLiters` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vehicleId",
+            "columnName": "vehicleId",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "startedAt",
+            "columnName": "startedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAt",
+            "columnName": "endedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "transport",
+            "columnName": "transport",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "protocol",
+            "columnName": "protocol",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endReason",
+            "columnName": "endReason",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fuelLiters",
+            "columnName": "fuelLiters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "distanceKm",
+            "columnName": "distanceKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fuelCorrection",
+            "columnName": "fuelCorrection",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "gpsKm",
+            "columnName": "gpsKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "loadLiters",
+            "columnName": "loadLiters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "vcdsLiters",
+            "columnName": "vcdsLiters",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_drives_vehicleId",
+            "unique": false,
+            "columnNames": [
+              "vehicleId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_drives_vehicleId` ON `${TABLE_NAME}` (`vehicleId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "samples",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `driveId` INTEGER NOT NULL, `atMillis` INTEGER NOT NULL, `key` TEXT NOT NULL, `value` REAL NOT NULL, FOREIGN KEY(`driveId`) REFERENCES `drives`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "driveId",
+            "columnName": "driveId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "atMillis",
+            "columnName": "atMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_samples_driveId_atMillis",
+            "unique": false,
+            "columnNames": [
+              "driveId",
+              "atMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_samples_driveId_atMillis` ON `${TABLE_NAME}` (`driveId`, `atMillis`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "drives",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "driveId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "fillups",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `vehicleId` INTEGER NOT NULL DEFAULT 1, `atMillis` INTEGER NOT NULL, `liters` REAL NOT NULL, `tripKm` REAL NOT NULL, `full` INTEGER NOT NULL, `totalPrice` REAL, `odometerKm` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vehicleId",
+            "columnName": "vehicleId",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "atMillis",
+            "columnName": "atMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "liters",
+            "columnName": "liters",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tripKm",
+            "columnName": "tripKm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "full",
+            "columnName": "full",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalPrice",
+            "columnName": "totalPrice",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "odometerKm",
+            "columnName": "odometerKm",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_fillups_vehicleId",
+            "unique": false,
+            "columnNames": [
+              "vehicleId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_fillups_vehicleId` ON `${TABLE_NAME}` (`vehicleId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "vehicles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `vin` TEXT, `carBluetoothAddress` TEXT, `carBluetoothName` TEXT, `createdAt` INTEGER NOT NULL DEFAULT 0, `lastSeenAt` INTEGER, `make` TEXT, `model` TEXT, `modelYear` INTEGER, `engine` TEXT, `displacementCc` INTEGER, `cylinders` INTEGER, `fuelType` TEXT, `detailsJson` TEXT, `savedProtocol` TEXT, `obdPids` TEXT, `fuelCorrection` REAL NOT NULL DEFAULT 1.0, `loadVerdict` TEXT NOT NULL DEFAULT 'UNKNOWN', `speedPidFactor` REAL NOT NULL DEFAULT 1.0, `odometerFactor` REAL NOT NULL DEFAULT 1.0, `loadRpmScale` REAL NOT NULL DEFAULT 0.0062, `mafCoef` REAL, `vcdsCalibratedAt` INTEGER NOT NULL DEFAULT 0, `vcdsModel` TEXT, `vcdsModelInfo` TEXT, `useVcds` INTEGER NOT NULL DEFAULT 0, `boostVe` REAL NOT NULL DEFAULT 0.92, `dashboardLayout` TEXT, `speedCalibrations` TEXT, `speedCalibrationArmedAt` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vin",
+            "columnName": "vin",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "carBluetoothAddress",
+            "columnName": "carBluetoothAddress",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "carBluetoothName",
+            "columnName": "carBluetoothName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastSeenAt",
+            "columnName": "lastSeenAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "make",
+            "columnName": "make",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "model",
+            "columnName": "model",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "modelYear",
+            "columnName": "modelYear",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "engine",
+            "columnName": "engine",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "displacementCc",
+            "columnName": "displacementCc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "cylinders",
+            "columnName": "cylinders",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fuelType",
+            "columnName": "fuelType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "detailsJson",
+            "columnName": "detailsJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "savedProtocol",
+            "columnName": "savedProtocol",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "obdPids",
+            "columnName": "obdPids",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fuelCorrection",
+            "columnName": "fuelCorrection",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "loadVerdict",
+            "columnName": "loadVerdict",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'UNKNOWN'"
+          },
+          {
+            "fieldPath": "speedPidFactor",
+            "columnName": "speedPidFactor",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "odometerFactor",
+            "columnName": "odometerFactor",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "loadRpmScale",
+            "columnName": "loadRpmScale",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0062"
+          },
+          {
+            "fieldPath": "mafCoef",
+            "columnName": "mafCoef",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "vcdsCalibratedAt",
+            "columnName": "vcdsCalibratedAt",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "vcdsModel",
+            "columnName": "vcdsModel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "vcdsModelInfo",
+            "columnName": "vcdsModelInfo",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "useVcds",
+            "columnName": "useVcds",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "boostVe",
+            "columnName": "boostVe",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.92"
+          },
+          {
+            "fieldPath": "dashboardLayout",
+            "columnName": "dashboardLayout",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "speedCalibrations",
+            "columnName": "speedCalibrations",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "speedCalibrationArmedAt",
+            "columnName": "speedCalibrationArmedAt",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8a432c1f372b8103d282579176375947')"
+    ]
+  }
+}

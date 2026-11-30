@@ -14,6 +14,8 @@ import dev.johann.injector.core.elm.SessionRecorder
 import dev.johann.injector.core.fuel.FuelSnapshot
 import dev.johann.injector.core.fuel.FuelTracker
 import dev.johann.injector.core.fuel.LoadVerdict
+import dev.johann.injector.core.fuel.SpeedCalibrations
+import dev.johann.injector.core.fuel.SpeedCalibrator
 import dev.johann.injector.core.poll.PollStats
 import dev.johann.injector.core.poll.Sample
 import dev.johann.injector.core.session.ObdSession
@@ -62,6 +64,8 @@ class ConnectionManager(
     /** Shorter and briefer than both of these and the drive is discarded (code scans, false starts). */
     private val minDriveKm: Double = 0.5,
     private val minDriveMillis: Long = 5 * 60_000L,
+    /** After a speed calibration lands: relearn fill-ups, whose distances it rescales. */
+    private val onSpeedCalibrated: suspend (vehicleId: Long) -> Unit = {},
 ) : LiveDataSource {
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     override val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -82,6 +86,11 @@ class ConnectionManager(
 
     /** Readings left out because they never change on this car (e.g. a diesel's "throttle"). */
     val skipped: StateFlow<Set<String>> = _skipped.asStateFlow()
+
+    private val _speedCalibration = MutableStateFlow<Double?>(null)
+
+    /** Progress (0..1) of the armed speed calibration during a drive; null when none is running. */
+    val speedCalibration: StateFlow<Double?> = _speedCalibration.asStateFlow()
 
     private val _newVehicle = MutableStateFlow<VehicleEntity?>(null)
 
@@ -160,7 +169,40 @@ class ConnectionManager(
         var fuel = FuelTracker(expected.fuelParams, speedFactor = expected.speedPidFactor)
         var boost = BoostEstimator(initialVe = expected.boostVe)
         val derived = mutableMapOf<String, Sample>()
-        val gps = if (config.useGps) GpsTracker(context) else null
+        // Only while armed; replayed from earlier drives' samples, so the steady stretches can be spread out.
+        var calibrator: SpeedCalibrator? = null
+        val calibrationLock = Any()
+        suspend fun calibrate(sample: Sample) {
+            val result = synchronized(calibrationLock) {
+                val c = calibrator ?: return
+                c.onSample(sample)
+                _speedCalibration.value = c.progress
+                c.result(System.currentTimeMillis())?.also { calibrator = null }
+            } ?: return
+            vehicles.update(vehicle.id) {
+                it.copy(
+                    speedCalibrations = SpeedCalibrations.serialize(it.calibrations + result),
+                    speedPidFactor = result.factor,
+                    speedCalibrationArmedAt = null,
+                )
+            }
+            fuel.speedFactor = result.factor
+            _speedCalibration.value = null
+            DebugLog.i("Speed", "calibrated: PID × %.4f (±%.4f) from %.0f s of steady driving".format(result.factor, result.stdErr, result.seconds))
+            onSpeedCalibrated(vehicle.id)
+        }
+        val gps = if (config.useGps) {
+            GpsTracker(context) { accuracy, speed ->
+                scope.launch {
+                    buffer.add(accuracy)
+                    buffer.add(speed)
+                    calibrate(accuracy)
+                    calibrate(speed)
+                }
+            }
+        } else {
+            null
+        }
         var verdictSaved = expected.verdict != LoadVerdict.UNKNOWN
 
         fun remember(sample: Sample) {
@@ -203,6 +245,13 @@ class ConnectionManager(
                     fuel = FuelTracker(vehicle.fuelParams, speedFactor = vehicle.speedPidFactor)
                     boost = BoostEstimator(initialVe = vehicle.boostVe)
                     verdictSaved = vehicle.verdict != LoadVerdict.UNKNOWN
+                    vehicle.speedCalibrationArmedAt?.let { since ->
+                        val c = SpeedCalibrator()
+                        dao.calibrationSamples(vehicle.id, since).forEach { c.onSample(Sample(it.key, it.value, it.atMillis)) }
+                        synchronized(calibrationLock) { calibrator = c }
+                        _speedCalibration.value = c.progress
+                        DebugLog.i("Speed", "calibration armed: %.0f s of steady driving so far".format(c.seconds))
+                    }
                     gps?.let { withContext(Dispatchers.Main) { it.start() } }
                     buffer.startedAt = System.currentTimeMillis()
                     buffer.driveId = dao.insertDrive(
@@ -217,6 +266,7 @@ class ConnectionManager(
                 onSample = { sample ->
                     buffer.add(sample)
                     remember(sample)
+                    if (sample.key == "speed") calibrate(sample)
                     boost.onSample(sample)?.let { b ->
                         val psi = Sample(LiveDataSource.BOOST_KEY, b.psi, b.atMillis)
                         val flag = Sample(LiveDataSource.BOOST_ESTIMATED_KEY, if (b.estimated) 1.0 else 0.0, b.atMillis)
@@ -258,6 +308,7 @@ class ConnectionManager(
                 mirrors.cancel()
                 buffer.flush()
                 gps?.let { withContext(Dispatchers.Main) { it.stop() } }
+                _speedCalibration.value = null
                 if (boost.learnedVeSamples >= 10) {
                     val ve = boost.ve
                     vehicles.update(vehicle.id) { it.copy(boostVe = ve) }

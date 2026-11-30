@@ -65,8 +65,13 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w412dp-h2800dp-xxhdpi")
     fun connectionBluetooth() = capture("connection_bluetooth") {
         ConnectionScreen(
-            settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B"),
-            vehicle = VehicleEntity(id = 1, name = "My Jetta", make = "Volkswagen", model = "Jetta (Mk4)", modelYear = 2004, savedProtocol = "3"),
+            settings = AppSettings(kind = TransportKind.BLUETOOTH, bluetoothAddress = "00:1D:A5:68:98:8B", useGps = true),
+            vehicle = VehicleEntity(
+                id = 1, name = "My Jetta", make = "Volkswagen", model = "Jetta (Mk4)", modelYear = 2004, savedProtocol = "3",
+                speedCalibrationArmedAt = 1_793_659_000_000,
+            ),
+            backgroundLocation = false,
+            speedCalibrationProgress = 0.4,
             bondedDevices = listOf(BondedDevice("OBDII", "00:1D:A5:68:98:8B"), BondedDevice("CAR-BT", "41:42:43:44:45:46")),
             state = FakeData.live,
             stats = FakeData.stats,
@@ -127,6 +132,7 @@ class ScreenshotTest {
                 id = 1, name = "My Jetta", loadVerdict = LoadVerdict.OK.name, fuelCorrection = 1.042,
                 carBluetoothName = "MDI BT", carBluetoothAddress = "41:42:43:44:45:46",
                 obdPids = "4,12", vcdsModel = "AIR|-3.1|0.4|0.041", vcdsModelInfo = "air + rpm from 26 min · ±0.31 L/h",
+                speedCalibrations = "1793659000000,0.9871,326.0,0.0014",
             ),
             bondedDevices = emptyList(),
             state = SessionState.Idle,

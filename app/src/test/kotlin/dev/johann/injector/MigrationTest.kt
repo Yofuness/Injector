@@ -14,42 +14,63 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 
-/** Builds a database exactly as schema v1 (from the exported JSON), then opens it with the current Room. */
+/** Builds databases exactly as old schemas (from the exported JSON), then opens them with the current Room. */
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
-    @Test fun `v1 database with a drive survives the upgrade`() = runBlocking {
-        val name = "migration-test.db"
+    /** A database built exactly as schema [version] from its exported JSON, filled by [fill]. */
+    private fun createAt(name: String, version: Int, fill: (SQLiteDatabase) -> Unit) {
         context.deleteDatabase(name)
-        val schema = JSONObject(File("schemas/dev.johann.injector.data.InjectorDatabase/1.json").readText()).getJSONObject("database")
-        val v1 = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name).apply { parentFile?.mkdirs() }, null)
+        val schema = JSONObject(File("schemas/dev.johann.injector.data.InjectorDatabase/$version.json").readText()).getJSONObject("database")
+        val old = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name).apply { parentFile?.mkdirs() }, null)
         val entities = schema.getJSONArray("entities")
         for (i in 0 until entities.length()) {
             val entity = entities.getJSONObject(i)
             val table = entity.getString("tableName")
-            v1.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
             val indices = entity.optJSONArray("indices") ?: continue
             for (j in 0 until indices.length()) {
-                v1.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                old.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
             }
         }
         val identity = schema.getString("identityHash")
-        v1.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
-        v1.execSQL("INSERT INTO room_master_table VALUES (42, '$identity')")
-        v1.execSQL("INSERT INTO drives (startedAt, endedAt, transport, protocol, endReason) VALUES (1000, 2000, 'Demo car', '3', 'ECU_LOST')")
-        v1.execSQL("INSERT INTO samples (driveId, atMillis, `key`, value) VALUES (1, 1500, 'rpm', 900.0)")
-        v1.version = 1
-        v1.close()
+        old.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+        old.execSQL("INSERT INTO room_master_table VALUES (42, '$identity')")
+        fill(old)
+        old.version = version
+        old.close()
+    }
 
-        val db = Room.databaseBuilder(context, InjectorDatabase::class.java, name)
-            .addMigrations(InjectorDatabase.MIGRATION_1_2)
-            .build()
+    private fun open(name: String) = Room.databaseBuilder(context, InjectorDatabase::class.java, name)
+        .addMigrations(InjectorDatabase.MIGRATION_1_2)
+        .build()
+
+    @Test fun `v1 database with a drive survives the upgrade`() = runBlocking {
+        val name = "migration-test.db"
+        createAt(name, 1) { v1 ->
+            v1.execSQL("INSERT INTO drives (startedAt, endedAt, transport, protocol, endReason) VALUES (1000, 2000, 'Bluetooth', '3', 'ECU_LOST')")
+            v1.execSQL("INSERT INTO samples (driveId, atMillis, `key`, value) VALUES (1, 1500, 'rpm', 900.0)")
+        }
+        val db = open(name)
         val drive = db.drives().drives().single()
         assertEquals("pre-vehicle drives belong to vehicle 1", 1L, drive.vehicleId)
         assertEquals("3", drive.protocol)
         assertNull(drive.fuelLiters)
         assertEquals(1, db.drives().sampleCount(drive.id))
+        db.close()
+    }
+
+    @Test fun `v5 vehicle keeps its learning and starts uncalibrated`() = runBlocking {
+        val name = "migration-test-5.db"
+        createAt(name, 5) { v5 ->
+            v5.execSQL("INSERT INTO vehicles (name, fuelCorrection, speedPidFactor) VALUES ('Jetta', 1.264, 1.0)")
+        }
+        val db = open(name)
+        val v = db.vehicles().list().single()
+        assertEquals(1.264, v.fuelCorrection, 1e-9)
+        assertEquals(emptyList<Any>(), v.calibrations)
+        assertNull(v.speedCalibrationArmedAt)
         db.close()
     }
 }

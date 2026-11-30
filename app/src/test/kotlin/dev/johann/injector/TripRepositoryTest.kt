@@ -1,6 +1,6 @@
 package dev.johann.injector
 
-import dev.johann.injector.core.fuel.DistanceFactors
+import dev.johann.injector.core.fuel.SpeedCalibration
 import dev.johann.injector.core.fuel.FillUp
 import dev.johann.injector.core.fuel.FuelSource
 import dev.johann.injector.core.fuel.ModelChoice
@@ -33,7 +33,7 @@ class TripRepositoryTest {
 
     @Test fun `trips before any tank use the current correction and distance factor`() {
         // Logged before any fill-up (×1.0); the app has since learned ×1.1 and a 2 % slow speedometer.
-        val o = FillUpOverview(correction = 1.1, factors = DistanceFactors(speedPid = 1.02))
+        val o = FillUpOverview(correction = 1.1, calibrations = listOf(SpeedCalibration(t0 + day, 1.02, 300.0, 0.001)))
         val trip = build(listOf(drive(1, t0, 2.0, 30.0)), o).days.single().trips.single()
         assertEquals(2.2, trip.liters!!, 1e-9)
         assertEquals(30.6, trip.km!!, 1e-9)
@@ -69,8 +69,16 @@ class TripRepositoryTest {
 
     @Test fun `distance is the calibrated speed PID, not GPS`() {
         // GPS that lost the phone's fix for most of the drive must not shrink the distance.
-        val o = FillUpOverview(factors = DistanceFactors(speedPid = 1.02))
+        val o = FillUpOverview(calibrations = listOf(SpeedCalibration(t0 - day, 1.02, 300.0, 0.001)))
         assertEquals(30.6, build(listOf(drive(1, t0, 2.0, 30.0, gpsKm = 1.2)), o).days.single().trips.single().km!!, 1e-9)
+    }
+
+    @Test fun `each drive uses the calibration in force when it was driven`() {
+        // New tyres between the two drives.
+        val o = FillUpOverview(calibrations = listOf(SpeedCalibration(t0, 1.02, 300.0, 0.001), SpeedCalibration(t0 + hour, 0.99, 300.0, 0.001)))
+        val trips = build(listOf(drive(1, t0, 2.0, 30.0), drive(2, t0 + 2 * hour, 2.0, 30.0)), o).days.single().trips
+        assertEquals(30.6, trips.first { it.id == 1L }.km!!, 1e-9)
+        assertEquals(29.7, trips.first { it.id == 2L }.km!!, 1e-9)
     }
 
     @Test fun `VCDS model without litres for an old drive keeps what was shown`() {

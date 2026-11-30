@@ -1,6 +1,5 @@
 package dev.johann.injector.core
 
-import dev.johann.injector.core.fuel.DistanceCalibration
 import dev.johann.injector.core.fuel.DistanceFactors
 import dev.johann.injector.core.fuel.DriveSummary
 import dev.johann.injector.core.fuel.FillUp
@@ -96,26 +95,14 @@ class TankLearningTest {
         assertNull(TankLearning.tankCorrections(tanks).single().correction)
     }
 
-    @Test fun `distance factors from GPS`() {
-        // Speedo reads 4 % high vs GPS; odometer 2 % high; logging covered the whole tank.
-        val fills = listOf(FillUp(1, 0, 50.0, 0.0), FillUp(2, 10 * day, 50.0, 1000.0 * 1.02))
-        val ds = drives(0, 10, 1040.0, 5.0, gpsFactor = 1 / 1.04)
-        val tanks = TankLearning.tanks(fills, ds)
-        val f = DistanceCalibration.factors(tanks, ds)
-        assertEquals(1 / 1.04, f.speedPid, 1e-9)
-        assertEquals(1000.0 / 1020.0, f.odometer, 1e-9)
-
-        // True 1000 km, 50 L, and the model got the litres exactly right: once both distance
-        // errors are known the fuel correction comes out at 1.0.
+    @Test fun `known distance errors give the true correction`() {
+        // True 1000 km, 50 L; speedo 4 % high, odometer 2 % high, and the model got the litres
+        // exactly right: once both distance errors are known the fuel correction comes out at 1.0.
         val exact = TankLearning.tanks(
             listOf(FillUp(1, 0, 50.0, 0.0), FillUp(2, 10 * day, 50.0, 1020.0)),
             drives(0, 10, 1040.0, 50.0 / 1040 * 100),
         )
         assertEquals(1.0, TankLearning.correction(exact, DistanceFactors(1 / 1.04, 1000.0 / 1020.0))!!, 1e-6)
-    }
-
-    @Test fun `no GPS keeps factors at 1`() {
-        assertEquals(DistanceFactors(), DistanceCalibration.factors(emptyList(), drives(0, 3, 300.0, 5.0)))
     }
 
     @Test fun `gps distance ignores jitter and glitches`() {

@@ -195,10 +195,7 @@ fun VehicleDetailsScreen(
                     Line("VCDS model", vehicle.vcdsModelInfo ?: "None")
                     Line("Shown estimate", if (vehicle.useVcds && vehicle.vcdsModel != null) "VCDS model" else "Load × RPM")
                     Line("Boost VE", "%.2f".format(vehicle.boostVe))
-                    if (vehicle.speedPidFactor != 1.0 || vehicle.odometerFactor != 1.0) {
-                        Line("Speedometer", "%+.1f %%".format((1 / vehicle.speedPidFactor - 1) * 100))
-                        Line("Odometer", "%+.1f %%".format((1 / vehicle.odometerFactor - 1) * 100))
-                    }
+                    Line("Speedometer", vehicle.calibrations.lastOrNull()?.let { "reads ${Economy.speedError(it.factor)}" } ?: "Not calibrated")
                 }
             }
             if (canDelete) {

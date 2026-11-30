@@ -139,7 +139,8 @@ class DriveService : Service() {
                 is SessionState.Live -> {
                     val fuel = container.connection.fuel.value
                     val (value, valueUnit) = Economy.instant(fuel, unit)
-                    "$value $valueUnit · trip ${fuel?.let { "%.1f km".format(it.tripKm) } ?: "–"}"
+                    val calibrating = container.connection.speedCalibration.value?.let { " · speed cal %.0f %%".format(it * 100) } ?: ""
+                    "$value $valueUnit · trip ${fuel?.let { "%.1f km".format(it.tripKm) } ?: "–"}$calibrating"
                 }
                 is SessionState.Failed -> "Retrying: ${s.message}"
                 else -> if (waitingForEngine) "Engine off. Waiting for it to start…" else "Connecting…"

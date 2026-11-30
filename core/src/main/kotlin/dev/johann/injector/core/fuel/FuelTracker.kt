@@ -27,8 +27,8 @@ data class FuelSnapshot(
  */
 class FuelTracker(
     var params: FuelModelParams = FuelModelParams(),
-    /** Learned speed-PID → real distance factor (see DistanceCalibration). */
-    private val speedFactor: Double = 1.0,
+    /** Speed-PID → real distance factor (see SpeedCalibrator); may change mid-drive when a calibration lands. */
+    var speedFactor: Double = 1.0,
     val smoothingMillis: Long = 4_000,
     /**
      * Readings older than this don't count as current. A K-line round-robin over the fast PIDs takes
@@ -43,6 +43,7 @@ class FuelTracker(
     private var lastStep: Long? = null
     private var tripLiters = 0.0
     private var tripKm = 0.0
+    private var rawTripKm = 0.0
     private var rawLoadLiters = 0.0
     private var rawVcdsLiters = 0.0
     private var vcdsSeen = false
@@ -68,9 +69,11 @@ class FuelTracker(
         val dt = previous?.let { now - it }?.takeIf { it in 1..maxStepMillis } ?: 0L
 
         val liters = rate * dt / 3_600_000.0
-        val km = (speed ?: 0.0) * speedFactor * dt / 3_600_000.0
+        val rawKm = (speed ?: 0.0) * dt / 3_600_000.0
+        val km = rawKm * speedFactor
         tripLiters += liters
         tripKm += km
+        rawTripKm += rawKm
         estimate.loadBased?.let { rawLoadLiters += it * dt / 3_600_000.0 }
         estimate.vcdsBased?.let {
             vcdsSeen = true
@@ -87,7 +90,7 @@ class FuelTracker(
         val instantPer100 = if (avgSpeed >= MIN_SPEED_FOR_PER_100) wLiters / wKm * 100 else null
 
         return FuelSnapshot(
-            now, estimate, instantPer100, instantLph, tripLiters, tripKm, tripKm / speedFactor,
+            now, estimate, instantPer100, instantLph, tripLiters, tripKm, rawTripKm,
             rawLoadLiters, rawVcdsLiters.takeIf { vcdsSeen },
         )
     }

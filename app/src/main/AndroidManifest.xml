@@ -8,6 +8,8 @@
     <!-- Optional: GPS distance while a drive is live, to learn speedometer/odometer error. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Drives start from the background (car presence); a location service started there needs "all the time". -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <!-- Background drives: companion presence of the car's Bluetooth starts a foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

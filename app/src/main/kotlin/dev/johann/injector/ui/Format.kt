@@ -91,6 +91,9 @@ object Economy {
         }
     }
 
+    /** "+1.3 %" when the speed PID reads 1.3 % high, from a PID → real km factor. */
+    fun speedError(factor: Double): String = String.format(Locale.getDefault(), "%+.1f %%", (1 / factor - 1) * 100)
+
     fun trip(snapshot: FuelSnapshot?, unit: EconomyUnit): String =
         snapshot?.tripLPer100Km?.let { format(economy(it, unit)) } ?: "–"
 }

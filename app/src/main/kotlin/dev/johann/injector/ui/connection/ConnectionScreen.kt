@@ -50,6 +50,9 @@ import dev.johann.injector.data.EconomyUnit
 import dev.johann.injector.data.TransportKind
 import dev.johann.injector.ui.Economy
 import dev.johann.injector.ui.Readouts
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 data class BondedDevice(
     val name: String,
@@ -95,6 +98,12 @@ fun ConnectionScreen(
     /** Readings not polled because they never change on this car. */
     skippedKeys: Set<String> = emptySet(),
     onCopyEventLog: () -> Unit = {},
+    /** "Allow all the time" location: drives the car starts in the background only get GPS with it. */
+    backgroundLocation: Boolean = true,
+    onRequestBackgroundLocation: () -> Unit = {},
+    /** Armed speed calibration's progress during a drive (0..1); null otherwise. */
+    speedCalibrationProgress: Double? = null,
+    now: () -> Long = System::currentTimeMillis,
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -138,20 +147,10 @@ fun ConnectionScreen(
         HorizontalDivider()
         FuelSection(settings, vehicle, onSettingsChange)
         VcdsSection(vehicle, onImportVcds, onVcdsHowTo)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("GPS distance", style = MaterialTheme.typography.titleSmall)
-                Text("Learns speedometer and odometer error. GPS runs only while a drive is live.",
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(settings.useGps, onCheckedChange = { on ->
-                if (!on) {
-                    onSettingsChange { it.copy(useGps = false) }
-                } else {
-                    onRequestLocationPermission { granted -> if (granted) onSettingsChange { it.copy(useGps = true) } }
-                }
-            })
-        }
+        SpeedSection(
+            settings, vehicle, backgroundLocation, speedCalibrationProgress, now,
+            onSettingsChange, onVehicleChange, onRequestLocationPermission, onRequestBackgroundLocation,
+        )
 
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -363,6 +362,77 @@ private fun ConnectedBadge() {
         }
     }
 }
+
+@Composable
+private fun SpeedSection(
+    settings: AppSettings,
+    vehicle: VehicleEntity,
+    backgroundLocation: Boolean,
+    progress: Double?,
+    now: () -> Long,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onVehicleChange: ((VehicleEntity) -> VehicleEntity) -> Unit,
+    onRequestLocationPermission: (onResult: (Boolean) -> Unit) -> Unit,
+    onRequestBackgroundLocation: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("GPS", style = MaterialTheme.typography.titleSmall)
+            Text("Records GPS speed during drives, for speed calibration. Runs only while a drive is live.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(settings.useGps, onCheckedChange = { on ->
+            if (!on) {
+                onSettingsChange { it.copy(useGps = false) }
+            } else {
+                onRequestLocationPermission { granted -> if (granted) onSettingsChange { it.copy(useGps = true) } }
+            }
+        })
+    }
+    if (settings.useGps && !backgroundLocation) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Location is only allowed while Injector is open, so drives the car starts get no GPS.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRequestBackgroundLocation) { Text("Allow all the time") }
+        }
+    }
+
+    val latest = vehicle.calibrations.lastOrNull()
+    val armed = vehicle.speedCalibrationArmedAt != null
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Speed calibration", style = MaterialTheme.typography.titleSmall)
+            val text = when {
+                armed -> "Armed. Drive at a steady 70 km/h or more for about 5 minutes in total; it can be spread over drives." +
+                    (progress?.let { " %.0f %% done.".format(it * 100) } ?: "")
+                latest != null -> "Speedometer reads ${Economy.speedError(latest.factor)} " +
+                    "(±%.1f %%), from %.1f min of highway on %s. Recalibrate after new tyres."
+                        .format(latest.stdErr * 100, latest.seconds / 60, DATE.format(Instant.ofEpochMilli(latest.atMillis).atZone(ZoneId.systemDefault())))
+                else -> "Not calibrated. Corrects distance, and so L/100km, from GPS speed on the highway."
+            }
+            Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+        if (armed) {
+            TextButton(onClick = { onVehicleChange { it.copy(speedCalibrationArmedAt = null) } }) { Text("Cancel") }
+        } else {
+            TextButton(onClick = {
+                val at = now()
+                onRequestLocationPermission { granted ->
+                    if (!granted) return@onRequestLocationPermission
+                    onSettingsChange { it.copy(useGps = true) }
+                    onVehicleChange { it.copy(speedCalibrationArmedAt = at) }
+                    if (!backgroundLocation) onRequestBackgroundLocation()
+                }
+            }) { Text(if (latest == null) "Calibrate" else "Recalibrate") }
+        }
+    }
+}
+
+private val DATE = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 @Composable
 private fun FuelSection(settings: AppSettings, vehicle: VehicleEntity, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {

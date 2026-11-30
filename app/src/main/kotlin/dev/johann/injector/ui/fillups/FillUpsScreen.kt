@@ -140,11 +140,8 @@ private fun LearningCard(o: FillUpOverview, unit: EconomyUnit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (o.factors.speedPid != 1.0 || o.factors.odometer != 1.0) {
-                Text(
-                    "Speedometer %+.1f%% · odometer %+.1f%% vs GPS".format((1 / o.factors.speedPid - 1) * 100, (1 / o.factors.odometer - 1) * 100),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            o.calibrations.lastOrNull()?.let { c ->
+                Text("Distances corrected: speedometer reads ${Economy.speedError(c.factor)} vs GPS", style = MaterialTheme.typography.bodySmall)
             }
             if (o.currentTankStart != null && o.currentTankKm > 0) {
                 Text(

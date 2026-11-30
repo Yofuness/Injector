@@ -9,6 +9,10 @@ import dev.johann.injector.data.FillUpEntity
 import dev.johann.injector.data.InjectorDatabase
 import dev.johann.injector.data.SettingsRepository
 import dev.johann.injector.fillups.FillUpRepository
+import dev.johann.injector.core.fuel.DriveSummary
+import dev.johann.injector.core.fuel.FillUp
+import dev.johann.injector.core.fuel.SpeedCalibration
+import dev.johann.injector.core.sim.SimulatedEcuTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,5 +54,25 @@ class FillUpRepositoryTest {
 
         repo.delete(overview.fills.last().id)
         assertEquals(1.0, vehicles.current().fuelCorrection, 1e-9)
+    }
+
+    @Test fun `demo drives never count as real fuel`() = runBlocking {
+        db.drives().insertDrive(DriveEntity(startedAt = 1, endedAt = 2, transport = SimulatedEcuTransport.DESCRIPTION, fuelLiters = 1.0, distanceKm = 10.0))
+        db.drives().insertDrive(DriveEntity(startedAt = 3, endedAt = 4, transport = "Bluetooth 01:23", fuelLiters = 1.0, distanceKm = 10.0))
+        assertEquals(listOf(3L), db.drives().estimatedDrives(1).first().map { it.startedAt })
+        assertEquals(listOf(3L), db.drives().finishedDrives(1).first().map { it.startedAt })
+    }
+
+    @Test fun `speed calibration rescales tanks and drives by date`() {
+        val day = 86_400_000L
+        // Speedo and trip meter both 2 % high (one speed signal): 1020 km shown for a real 1000.
+        val fills = listOf(FillUp(1, 0, 50.0, 0.0), FillUp(2, 10 * day, 50.0, 1020.0))
+        val drives = listOf(DriveSummary(day, 51.0, 1020.0))
+        val cal = SpeedCalibration(20 * day, 1 / 1.02, 300.0, 0.001)
+        val o = FillUpRepository.compute(fills, drives, calibrations = listOf(cal))
+        val tank = o.tanks.single()
+        assertEquals("before the first calibration, it's the best guess", 5.0, tank.actualLPer100Km!!, 1e-9)
+        assertEquals(1000.0, tank.loggedKm, 1e-9)
+        assertEquals(50.0 / 51.0, o.correction!!, 1e-9)
     }
 }

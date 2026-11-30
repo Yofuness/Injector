@@ -10,6 +10,8 @@ import androidx.room.Update
 import dev.johann.injector.core.boost.BoostEstimator
 import dev.johann.injector.core.fuel.FuelModelParams
 import dev.johann.injector.core.fuel.LoadVerdict
+import dev.johann.injector.core.fuel.SpeedCalibration
+import dev.johann.injector.core.fuel.SpeedCalibrations
 import dev.johann.injector.core.vcds.VcdsModel
 import kotlinx.coroutines.flow.Flow
 
@@ -56,7 +58,13 @@ data class VehicleEntity(
     @ColumnInfo(defaultValue = "0") val useVcds: Boolean = false,
     @ColumnInfo(defaultValue = "0.92") val boostVe: Double = BoostEstimator.DEFAULT_VE,
     val dashboardLayout: String? = null,
+    /** Finished speed calibrations, oldest first ([SpeedCalibrations.serialize]); [speedPidFactor] is the latest. */
+    val speedCalibrations: String? = null,
+    /** Set by the Calibrate button: steady driving from this time on counts, across drives, until done. */
+    val speedCalibrationArmedAt: Long? = null,
 ) {
+    val calibrations: List<SpeedCalibration> get() = SpeedCalibrations.deserialize(speedCalibrations)
+
     val verdict: LoadVerdict get() = runCatching { LoadVerdict.valueOf(loadVerdict) }.getOrDefault(LoadVerdict.UNKNOWN)
 
     val pidSet: Set<Int>? get() = obdPids?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet()

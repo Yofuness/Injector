@@ -74,7 +74,7 @@ class TripRepository(driveDao: DriveDao, vehicles: VehicleRepository, fillUps: F
                 val liters = d.fuelLiters?.let { shown -> summary.litersFor(o.model.source)?.times(correction) ?: shown }
                 // Not GPS: on Johann's phone it misses most short drives and reads 5–17 % low on long
                 // ones, while the speed PID matches the trip odometer within 1 %.
-                val km = d.distanceKm?.times(o.factors.speedPid)
+                val km = d.distanceKm?.times(o.kmFactorAt(d.startedAt))
                 // The fuel in the tank came from the last fill-up before the drive.
                 val fill = priced.lastOrNull { it.atMillis <= d.startedAt } ?: priced.firstOrNull()
                 Trip(d.id, d.startedAt, d.endedAt ?: d.startedAt, km, liters, fill?.let { it.totalPrice!! / it.liters })

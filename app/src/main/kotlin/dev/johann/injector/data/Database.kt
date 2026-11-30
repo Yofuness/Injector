@@ -15,6 +15,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.johann.injector.core.fuel.SpeedCalibrator
 import dev.johann.injector.core.sim.SimulatedEcuTransport
 import kotlinx.coroutines.flow.Flow
 
@@ -142,6 +143,13 @@ interface DriveDao {
     @Query("SELECT * FROM drives WHERE vehicleId = :vehicleId ORDER BY startedAt DESC")
     suspend fun drives(vehicleId: Long): List<DriveEntity>
 
+    /** What a speed calibration needs, in the order it was recorded (GPS accuracy before its speed). */
+    @Query(
+        "SELECT * FROM samples WHERE driveId IN (SELECT id FROM drives WHERE vehicleId = :vehicleId AND startedAt >= :since) " +
+            "AND `key` IN ('speed', '${SpeedCalibrator.GPS_SPEED_ACCURACY_KEY}', '${SpeedCalibrator.GPS_SPEED_KEY}') ORDER BY atMillis, id",
+    )
+    suspend fun calibrationSamples(vehicleId: Long, since: Long): List<SampleEntity>
+
     @Query("SELECT COUNT(*) FROM samples WHERE driveId = :driveId")
     suspend fun sampleCount(driveId: Long): Int
 }
@@ -163,10 +171,11 @@ interface FillUpDao {
 
 @Database(
     entities = [DriveEntity::class, SampleEntity::class, FillUpEntity::class, VehicleEntity::class],
-    version = 5,
+    version = 6,
     // 4 → 5 adds vehicles; old drives and fill-ups default to vehicle 1, which
     // VehicleRepository creates (with the old per-car settings) on first start.
-    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
+    // 5 → 6 adds dated speed calibrations (two nullable vehicle columns).
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
 )
 abstract class InjectorDatabase : RoomDatabase() {
     abstract fun drives(): DriveDao
