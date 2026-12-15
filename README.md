@@ -3,8 +3,11 @@
 An Android app that reads your car through a cheap ELM327 Bluetooth OBD-II adapter and works out
 fuel economy, learning from your fill-ups to get more accurate over time.
 
-Built for (and tested on) a VW Mk4 Jetta 1.9 TDI on the ISO 9141-2 K-line, using a clone adapter.
-Other OBD-II cars should mostly work, but diesel fuel estimates are tuned for VW TDIs.
+> **Tailored to one car.** This app is built for my 2005 Volkswagen Jetta 1.9 TDI with the **BEW**
+> engine (Pumpe Düse, ISO 9141-2 K-line), read through a clone adapter. Everything is tested on that
+> car only. The **fuel economy numbers especially** are modelled on the BEW: on any other engine
+> expect them to be off until several fill-ups have corrected them, and on a petrol car they won't
+> mean much at all. Live data and trouble codes are standard OBD-II and should work on most cars.
 
 <p>
   <img src="app/src/test/screenshots/dashboard_live.png" width="200" alt="Live dashboard">
