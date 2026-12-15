@@ -1,5 +1,6 @@
 package dev.johann.injector
 
+import android.app.Application
 import dev.johann.injector.vehicles.VehicleRepository
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -28,9 +29,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Demo transport end to end: init, poll, raw samples into Room under one drive. */
+// Plain Application: InjectorApp would start its own repositories on the shared DataStore.
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class ConnectionManagerTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val db = Room.inMemoryDatabaseBuilder(context, InjectorDatabase::class.java).allowMainThreadQueries().build()

@@ -1,5 +1,6 @@
 package dev.johann.injector
 
+import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -30,8 +31,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+// A plain Application: InjectorApp would build its own VehicleRepository on the same DataStore, whose
+// one-time legacy migration races this test's (it lost on CI and left vehicle 1 unmigrated).
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class VehicleTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val db = Room.inMemoryDatabaseBuilder(context, InjectorDatabase::class.java).allowMainThreadQueries().build()

@@ -1,5 +1,6 @@
 package dev.johann.injector
 
+import android.app.Application
 import dev.johann.injector.vehicles.VehicleRepository
 import android.content.Context
 import androidx.room.Room
@@ -25,11 +26,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.sin
 
+// Plain Application: InjectorApp would start its own repositories on the shared DataStore.
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class VcdsImporterTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val db = Room.inMemoryDatabaseBuilder(context, InjectorDatabase::class.java).allowMainThreadQueries().build()
