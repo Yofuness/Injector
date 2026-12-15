@@ -1,5 +1,7 @@
 # Injector
 
+[![CI](https://github.com/Yofuness/Injector/actions/workflows/ci.yml/badge.svg)](https://github.com/Yofuness/Injector/actions/workflows/ci.yml)
+
 An Android app that reads your car through a cheap ELM327 Bluetooth OBD-II adapter and works out
 fuel economy, learning from your fill-ups to get more accurate over time.
 
