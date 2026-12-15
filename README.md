@@ -17,3 +17,7 @@ ELM327 OBD-II app for a Mk4 Jetta TDI. Phases 1–2 of 5 done: live data, code s
 | Re-render screenshots | `./gradlew :app:recordRoborazziDebug` → `app/src/test/screenshots/` |
 | Check UI against screenshots | `./gradlew :app:verifyRoborazziDebug` |
 | Debug APK | `./gradlew :app:assembleDebug` |
+
+## License
+
+MIT — see [LICENSE](LICENSE).
