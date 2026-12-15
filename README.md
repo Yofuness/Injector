@@ -1,14 +1,60 @@
 # Injector
 
-ELM327 OBD-II app for a Mk4 Jetta TDI. Phases 1–2 of 5 done: live data, code scan/clear. See plan.md.
+An Android app that reads your car through a cheap ELM327 Bluetooth OBD-II adapter and works out
+fuel economy, learning from your fill-ups to get more accurate over time.
 
-## Modules
+Built for (and tested on) a VW Mk4 Jetta 1.9 TDI on the ISO 9141-2 K-line, using a clone adapter.
+Other OBD-II cars should mostly work, but diesel fuel estimates are tuned for VW TDIs.
 
-- `core/` — pure Kotlin/JVM: transports (TCP, replay, simulated ECU), ELM327 command channel,
-  init sequence, PID decoders, poll scheduler, session. No Android needed to test.
-- `app/` — Compose UI, Bluetooth SPP transport, Room (drives + raw samples), DataStore settings.
+<p>
+  <img src="app/src/test/screenshots/dashboard_live.png" width="200" alt="Live dashboard">
+  <img src="app/src/test/screenshots/driving_mode.png" width="200" alt="Driving mode">
+  <img src="app/src/test/screenshots/trips.png" width="200" alt="Trips">
+  <img src="app/src/test/screenshots/codes_result.png" width="200" alt="Trouble codes">
+</p>
 
-## Commands
+## Features
+
+- **Live dashboard:** RPM, speed, boost, coolant, MAF, load and more. Tiles can be rearranged and shown
+  as numbers, gauges or graphs. Boost above the 255 kPa sensor cap is estimated.
+- **Fuel economy:** instant and trip L/100 km or MPG, estimated from airflow and corrected by every
+  fill-up you log, so it learns your car's real consumption.
+- **Trips:** every drive logged automatically, with distance, time, fuel and cost per day.
+- **Trouble codes:** read stored and pending codes with descriptions, see readiness monitors, and clear
+  codes (turns the check-engine light off).
+- **Auto-start:** connects in the background when your phone joins the car's Bluetooth.
+- **Multiple vehicles:** each car keeps its own learned fuel and speed corrections.
+- **VCDS import (optional):** calibrate the fuel model from a VCDS measuring-block log.
+- **Demo mode:** a simulated TDI, so you can try the app without a car.
+
+All raw readings are stored, so improved models can be re-run over past drives. Drives can be exported
+as CSV.
+
+## Requirements
+
+- Android 12 or newer
+- An ELM327 Bluetooth (classic SPP) adapter. Cheap clones work; the app tolerates their quirks.
+
+## Install
+
+No release build yet. Build a debug APK yourself:
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Then install `app/build/outputs/apk/debug/app-debug.apk` on your phone.
+
+## Project layout
+
+- `core/` — pure Kotlin/JVM, no Android: transports (Bluetooth stream, TCP, replay, simulated ECU),
+  ELM327 command channel, init, PID decoders, trouble codes, poll scheduler, fuel model and learning,
+  VCDS log parsing. Everything protocol-level is tested on the JVM.
+- `app/` — Compose (Material 3) UI, Bluetooth transport, background drive service, Room database,
+  DataStore settings.
+- `tools/` — ELM327-emulator setup and a Jetta emulator profile for integration tests.
+
+## Development
 
 | What | Command |
 | --- | --- |
@@ -17,6 +63,13 @@ ELM327 OBD-II app for a Mk4 Jetta TDI. Phases 1–2 of 5 done: live data, code s
 | Re-render screenshots | `./gradlew :app:recordRoborazziDebug` → `app/src/test/screenshots/` |
 | Check UI against screenshots | `./gradlew :app:verifyRoborazziDebug` |
 | Debug APK | `./gradlew :app:assembleDebug` |
+
+Needs JDK 21. UI is tested with Robolectric and Roborazzi screenshots; no Android emulator required.
+
+## Disclaimer
+
+Fuel figures are estimates. Clearing trouble codes does not fix the underlying fault. Don't use the
+app while driving in a way that distracts you. Use at your own risk.
 
 ## License
 
