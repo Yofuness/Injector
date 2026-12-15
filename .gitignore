@@ -6,3 +6,10 @@ local.properties
 .kotlin/
 tools/.venv/
 captures/
+
+# Local-only files
+CLAUDE.local.md
+elm.log
+*.log
+!core/src/test/resources/sessions/*.log
+.claude/scheduled_tasks.lock
