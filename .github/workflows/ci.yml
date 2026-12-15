@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,6 +23,19 @@ jobs:
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
+
+      # Plugin downloads from the runner fail now and then ("could not resolve plugin artifact"
+      # though it is on Maven Central). Resolve them up front, retrying, and print the HTTP cause.
+      - name: Resolve plugins and dependencies
+        run: |
+          for i in 1 2 3; do
+            ./gradlew help --info > resolve.log 2>&1 && exit 0
+            grep -iE "could not (get|head|resolve)|status code|timed out|refused|unknown host|reset" resolve.log | head -20
+            echo "Attempt $i failed; retrying in $((i * 20)) s"
+            sleep $((i * 20))
+          done
+          tail -40 resolve.log
+          exit 1
 
       # Missing SDK platforms (compileSdk 37) are downloaded by AGP; licences are pre-accepted on the runner.
       - name: Unit tests (core + app, Robolectric)
