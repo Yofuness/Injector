@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -14,7 +16,7 @@ android {
         minSdk = 31
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
     }
 
     // The project's own debug key, so a swapped ~/.android/debug.keystore (another project's key
@@ -26,6 +28,18 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Release key lives outside the repo; keystore.properties (gitignored) points at it.
+        // Without the file, release builds come out unsigned instead of failing the build.
+        val releaseProps = rootProject.file("keystore.properties")
+        if (releaseProps.exists()) {
+            val p = Properties().apply { releaseProps.inputStream().use(::load) }
+            create("release") {
+                storeFile = file(p.getProperty("storeFile"))
+                storePassword = p.getProperty("storePassword")
+                keyAlias = p.getProperty("keyAlias")
+                keyPassword = p.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -34,6 +48,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {

@@ -40,13 +40,32 @@ as CSV.
 
 ## Install
 
-No release build yet. Build a debug APK yourself:
+Download `injector-<version>.apk` from the [latest release](https://github.com/Yofuness/Injector/releases/latest)
+and open it on your phone (allow installing from your browser or file manager when Android asks).
+
+Release APKs and self-built debug APKs are signed with different keys, so one can't update the other:
+uninstall first to switch, which deletes the app's data.
+
+To build it yourself:
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
 
-Then install `app/build/outputs/apk/debug/app-debug.apk` on your phone.
+Then install `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Signing a release build
+
+Release builds are signed only when a gitignored `keystore.properties` exists in the project root:
+
+```properties
+storeFile=/path/to/release.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+Without it, `./gradlew :app:assembleRelease` produces an unsigned APK.
 
 ## Project layout
 
